@@ -1,0 +1,58 @@
+# Tests on every push to main and every pull request: macOS and Linux, Python 3.12 and 3.13.
+# The tests use fake agent CLIs and fake speech engines: no secrets, no network calls to the agents.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pytest (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  package:
+    name: build and install the package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv build
+      - name: the wheel installs and runs outside the checkout
+        run: |
+          uv venv /tmp/smoke
+          uv pip install --python /tmp/smoke/bin/python dist/*.whl
+          cd "$(mktemp -d)"
+          /tmp/smoke/bin/wr --version
+          /tmp/smoke/bin/wroom --version
+          /tmp/smoke/bin/wr init room
+          cd room
+          /tmp/smoke/bin/wr new "Smoke test"
+          /tmp/smoke/bin/wr next
+          /tmp/smoke/bin/wr upgrade

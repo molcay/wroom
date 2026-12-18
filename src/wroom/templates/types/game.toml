@@ -1,0 +1,77 @@
+# A project type: what a project of this kind starts with. `type = "game"` in project.toml picks it.
+# The brief's sections, in order: BRIEF.md for a new project is made from them, and the web UI's
+# brief form shows them. A section has a `hint` (written in *italics* while it is empty) or
+# `fields` (written as "- Label: TBD" lines); `empty` is what an empty section holds instead.
+
+name = "Game"
+noun = "game"
+title = "Creative Brief: {name}"
+preamble = """\
+> Fill this in yourself (short answers are fine). This is the most important file:
+> both agents read it every turn. Delete the hints in *italics* as you answer."""
+
+[[brief]]
+title = "One-line pitch"
+hint = "What is it, in one sentence?"
+
+[[brief]]
+title = "Theme & inspiration"
+hint = "What is it about underneath? Where does the idea come from?"
+
+[[brief]]
+title = "Genre & format"
+fields = ["Genre", "Perspective / camera", "Platform(s)", "Single player / co-op / multiplayer", "Target length"]
+
+[[brief]]
+title = "Tone & feel"
+hint = "Three to five words, and how it should end."
+
+[[brief]]
+title = "References"
+hint = "Games, films, books, art it should feel like — and what it should NOT feel like."
+
+[[brief]]
+title = "Audience & rating"
+fields = ["Target players", "Age rating ceiling"]
+
+[[brief]]
+title = "Scope & team"
+hint = "Who is making it, with what, and how big can it be?"
+
+[[brief]]
+title = "Hard rules (non-negotiables)"
+empty = "TBD"
+
+[[brief]]
+title = "Things I'm unsure about (let the room explore)"
+empty = ""
+
+# The topic plan: the order the dashboard suggests topics in. A topic counts as discussed once a
+# session's topic shares most of its words.
+
+[[topics]]
+title = "Core premise & central conflict"
+
+[[topics]]
+title = "Protagonist: want, need, flaw, arc"
+
+[[topics]]
+title = "World & its rules"
+
+[[topics]]
+title = "Core gameplay loop, and how the story feeds it"
+
+[[topics]]
+title = "Factions & antagonist"
+
+[[topics]]
+title = "Act structure & key set pieces"
+
+[[topics]]
+title = "Endings & player choice"
+
+[[topics]]
+title = "Regions / levels & pacing"
+
+[[topics]]
+title = "Art and audio direction"

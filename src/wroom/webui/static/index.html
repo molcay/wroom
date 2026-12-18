@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writers' room</title>
+<link rel="icon" href="data:,">
+<script src="/ui/vendor/marked.umd.js"></script>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #fff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1dc;
+    --accent: #8a4b14; --accent-ink: #fff; --claude: #b4561f; --gemini: #2e62b8; --codex: #2f7d4f;
+    --ok: #2f7d4f; --warn: #a15c00; --bad: #b3261e; --chip: #f0eee9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecebe7; --muted: #a09e98; --line: #34332f;
+      --accent: #e0a060; --accent-ink: #1d1d1b; --claude: #e8895a; --gemini: #7fa7ef; --codex: #6cc08f; --chip: #2a2926; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 10px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .pill { padding: 3px 10px; border-radius: 99px; font-size: 13px; background: var(--chip); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55vw; }
+  .pill.run { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .pill.ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  .pill.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+  .spacer { flex: 1; }
+  .layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; padding: 16px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } main { order: -1; } .only-wide { display: none; } }
+  @media (min-width: 861px) { .only-narrow { display: none; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card + .card { margin-top: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
+  textarea { min-height: 64px; resize: vertical; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.small { padding: 3px 9px; font-size: 13px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .sessions { list-style: none; margin: 0; padding: 0; }
+  .sessions li { padding: 8px 10px; border-radius: 7px; cursor: pointer; }
+  .sessions li:hover { background: var(--chip); }
+  .sessions li.active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .sessions .t { font-weight: 550; }
+  .sessions .m { font-size: 12px; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 10px 0 14px; }
+  .tabs button { border: 0; background: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; color: var(--muted); }
+  .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; background: none; padding: 4px 10px; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); }
+  .md h1 { font-size: 22px; } .md h2 { font-size: 17px; text-transform: none; letter-spacing: 0; color: var(--ink); margin-top: 1.4em; }
+  .md h3 { font-size: 16px; margin-top: 1.6em; padding-top: .8em; border-top: 1px solid var(--line); }
+  .md h3.claude { color: var(--claude); } .md h3.gemini { color: var(--gemini); } .md h3.codex { color: var(--codex); }
+  .md p, .md li { max-width: 75ch; }
+  .md code { background: var(--chip); padding: 1px 5px; border-radius: 4px; font-size: 90%; }
+  .item { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+  .item .en { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  a { color: var(--accent); }
+  .badge.off { background: var(--chip); color: var(--muted); }
+  .badge.bad { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+  .item.off > div:first-child { text-decoration: line-through; color: var(--muted); }
+  .item .meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .badge { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+  .muted { color: var(--muted); }
+  .log { background: #111; color: #ddd; font: 12.5px/1.45 ui-monospace, Menlo, monospace; padding: 10px 12px; border-radius: 8px; max-height: 45vh; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  .audio-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 99px; background: var(--chip); border: 1px solid var(--line); cursor: pointer; }
+  .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  audio { width: 100%; margin-top: 6px; }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+  .toast.show { opacity: .95; }
+  details summary { cursor: pointer; color: var(--muted); }
+  .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+  .layout:has(> aside[hidden]) { grid-template-columns: 1fr; max-width: 760px; }   /* the New project form alone */
+  header select { width: auto; max-width: 40vw; padding: 4px 8px; }
+  .queue { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+  .queue li { display: flex; gap: 8px; align-items: center; padding: 3px 0; color: var(--muted); }
+  .checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .checks label { margin: 0; color: var(--ink); font-size: 14px; }
+  textarea.brief { min-height: 55vh; font: 13.5px/1.5 ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Writers' room</h1>
+  <select id="projectSel" aria-label="Project" hidden></select>
+  <button id="newProjectBtn" class="small">New project</button>
+  <span id="status" class="pill">Connecting…</span>
+  <span class="spacer"></span>
+  <button id="historyBtn" class="small">History</button>
+  <button id="stopBtn" class="small" hidden>Stop</button>
+</header>
+
+<div class="layout">
+  <aside id="projectAside">
+    <div class="card">
+      <h2>New session</h2>
+      <label for="topic">Topic</label>
+      <textarea id="topic" placeholder="e.g. Factions and the clan system"></textarea>
+      <div class="row" style="margin-top:8px">
+        <label for="rounds" style="margin:0">Rounds</label>
+        <select id="rounds" style="width:auto">
+          <option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option>
+        </select>
+        <label style="margin:0"><input type="checkbox" id="criticFirst"> <span id="criticFirstName">Gemini</span> first</label>
+      </div>
+      <div class="row" style="margin-top:10px"><button id="startBtn" class="primary">Start</button></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="margin-bottom:10px"><h2 style="margin:0">Sessions</h2><span class="spacer"></span><button class="small" id="overviewBtn">Overview</button></div>
+      <ul id="sessions" class="sessions"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Bible</h2>
+      <p class="muted" style="margin:0 0 8px;font-size:13px">Write locked decisions into bible/, then <span class="criticName">Gemini</span> reviews it.</p>
+      <button id="bibleBtn">Update bible</button>
+    </div>
+
+    <div class="card">
+      <h2>Brief</h2>
+      <p class="muted" style="margin:0 0 8px;font-size:13px">Your vision for the story: both agents read it every turn.</p>
+      <button id="briefBtn">Edit brief</button>
+    </div>
+
+    <div class="card">
+      <h2>Canon</h2>
+      <div class="row"><button id="decisionsBtn">Decisions</button><button id="questionsBtn">Open questions</button></div>
+    </div>
+
+    <div class="card">
+      <h2>Export</h2>
+      <p class="muted" style="margin:0 0 8px;font-size:13px">The project as one document.</p>
+      <div class="checks" id="exportParts">
+        <label><input type="checkbox" value="brief"> Brief</label>
+        <label><input type="checkbox" value="bible" checked> Bible</label>
+        <label><input type="checkbox" value="story" checked> Story</label>
+        <label><input type="checkbox" value="decisions" checked> Decisions</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button data-export="html" title="Opens a print-ready page: print it and choose Save as PDF">Print / PDF</button>
+        <button data-export="epub">EPUB</button><button data-export="md">Markdown</button>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="card" id="liveCard" hidden>
+      <div class="row"><h2 style="margin:0">Live output</h2><span class="spacer"></span>
+        <label style="margin:0"><input type="checkbox" id="follow" checked> follow</label></div>
+      <div id="log" class="log" style="margin-top:8px"></div>
+      <ul id="queue" class="queue"></ul>
+    </div>
+
+    <div class="card" id="formCard" hidden></div>
+
+    <div class="card" id="sessionCard">
+      <div id="sessionView" class="empty">Pick a session on the left, or start a new one.</div>
+    </div>
+  </main>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+"use strict";
+// ---------- helpers
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+marked.use({ renderer: { html(token) { return esc(token.text ?? token.raw ?? ""); } } });   // never render raw HTML from AI text
+const md = (text) => marked.parse(String(text || "").replace(/^\^D/gm, ""));
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const ago = (t) => { const s = Math.round(Date.now() / 1000 - t); return s < 90 ? s + "s" : s < 5400 ? Math.round(s / 60) + " min" : s < 129600 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d"; };
+
+// ---------- state
+const S = {
+  job: { running: false, queue: [] }, log: [], sessions: [], current: null, detail: null, project: { languages: [] },
+  slug: null, projects: [], choices: { languages: [], agents: [] }, view: "session",   // view: session | new | brief
+  tab: "summary", lang: localStorage.getItem("wr_lang") || "en",
+  answers: JSON.parse(localStorage.getItem("wr_answers") || "{}"),   // per device, survives refreshes
+  playing: null,
+};
+const saveAnswers = () => localStorage.setItem("wr_answers", JSON.stringify(S.answers));
+const P = (path) => "/api/projects/" + encodeURIComponent(S.slug) + path;   // the open project's API
+const projectName = (slug) => (S.projects.find((p) => p.slug === slug) || {}).name || slug;
+function setHash() { location.hash = S.slug ? encodeURIComponent(S.slug) + (S.current ? "/" + encodeURIComponent(S.current) : "") : ""; }
+
+// ---------- live connection (same state for every browser)
+function connect() {
+  const es = new EventSource("/api/events");
+  es.addEventListener("state", (e) => { S.job = JSON.parse(e.data); renderStatus(); });
+  es.addEventListener("log", (e) => {
+    const d = JSON.parse(e.data);
+    if (d.from === 0) S.log = [];
+    S.log.push(...d.lines); renderLog();
+  });
+  es.addEventListener("files", () => refreshSoon());
+  es.onerror = () => { $("#status").className = "pill bad"; $("#status").textContent = "Disconnected — retrying…"; };
+  es.onopen = () => refresh();
+}
+let refreshTimer = null;
+function refreshSoon() { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 600); }
+async function refresh() {
+  try {
+    const all = await api("/api/projects");
+    S.projects = all.projects; S.choices = { languages: all.languages, agents: all.agents };
+    if (!S.projects.some((p) => p.slug === S.slug)) {
+      const saved = localStorage.getItem("wr_project");
+      S.slug = [all.default, saved].find((s) => S.projects.some((p) => p.slug === s)) || (S.projects[0] || {}).slug || null;
+      S.current = null; S.detail = null;
+    }
+    renderProjects();
+    if (!S.slug) { S.sessions = []; renderSessions(); if (S.view !== "new") showNewProject(); return; }
+    const slug = S.slug, r = await api(P("/sessions"));
+    if (slug !== S.slug) return;   // switched meanwhile
+    S.sessions = r.sessions; S.project = r.project;
+    const n = r.project.counts || {};
+    $("#decisionsBtn").textContent = `Decisions (${n.decisions || 0})`;
+    $("#questionsBtn").textContent = `Open questions (${n.questions || 0})`;
+    if (S.view === "decisions" || S.view === "questions") refreshCanon();
+    if (S.view === "history") renderHistory();
+    if (r.project.critic) { $("#criticFirstName").textContent = r.project.critic.name; document.querySelectorAll(".criticName").forEach((e) => e.textContent = r.project.critic.name); }
+    document.title = r.project.name ? r.project.name + " · Writers' room" : "Writers' room";
+    renderSessions();
+    if (S.current) await loadSession(S.current, true);
+    else if (S.view === "session") renderDashboard();
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- projects
+function renderProjects() {
+  const sel = $("#projectSel");
+  sel.hidden = !S.projects.length;
+  sel.innerHTML = S.projects.map((p) => `<option value="${esc(p.slug)}" ${p.slug === S.slug ? "selected" : ""}>${esc(p.name)}${p.error ? " (broken)" : ""}</option>`).join("");
+  $("#projectAside").hidden = !S.slug || S.view === "new";
+}
+function switchProject(slug) {
+  if (slug === S.slug && S.view === "session") return;
+  S.slug = slug; S.current = null; S.detail = null; S.sessions = []; S.view = "session";
+  localStorage.setItem("wr_project", slug);
+  $("#formCard").hidden = true; $("#sessionCard").hidden = false;
+  $("#sessionView").className = "empty"; $("#sessionView").textContent = "Loading…";
+  setHash(); refresh();
+}
+// ---------- dashboard: where the project stands and the next step
+async function renderDashboard() {
+  const slug = S.slug;
+  let d;
+  try { d = await api(P("/dashboard")); } catch (e) { return toast(e.message); }
+  if (slug !== S.slug || S.current || S.view !== "session") return;
+  const v = $("#sessionView"), [next, ...rest] = d.steps;
+  const label = { brief: "Edit brief", proposals: "Open the session", questions: "Open questions", bible: "Update bible", topic: "Use this topic" };
+  const sessionLink = (f) => `<a href="#${encodeURIComponent(S.slug)}/${encodeURIComponent(f)}">${esc((S.sessions.find((s) => s.file === f) || {}).title || f)}</a>`;
+  v.className = "";
+  v.innerHTML = `<div style="font-size:19px;font-weight:650">${esc(S.project.name || S.slug)}</div>
+    <div class="muted" style="font-size:13px;margin-top:2px">${esc(d.type.name)} · brief ${d.brief.filled}/${d.brief.total} · ${d.sessions} session(s) · ${d.decisions} decision(s) · ${d.questions} open question(s)</div>
+    ${next ? `<div class="item" style="margin-top:14px;border-color:var(--accent)"><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.06em">Next step</div>
+        <div style="font-size:16px;margin:4px 0 8px">${esc(next.text)}</div><button class="primary small" data-step="0">${label[next.kind]}</button></div>` : `<p class="muted">Nothing waiting: pick a topic of your own.</p>`}
+    ${rest.length ? `<div style="margin-top:6px">${rest.map((s, i) => `<div class="row" style="padding:4px 0"><span style="flex:1">${esc(s.text)}</span><button class="small" data-step="${i + 1}">${label[s.kind]}</button></div>`).join("")}</div>` : ""}
+    <h3 style="margin-top:20px;font-size:14px">Topic plan</h3>
+    ${d.plan.map((t) => `<div class="row" style="padding:3px 0"><span style="width:1.3em">${t.sessions.length ? "✓" : "○"}</span>
+      <span style="flex:1">${esc(t.title)}${t.sessions.length ? ` <span class="muted" style="font-size:12px">· ${t.sessions.map(sessionLink).join(", ")}</span>` : ""}</span>
+      ${t.sessions.length ? "" : `<button class="small" data-plan="${esc(t.title)}">Use</button>`}</div>`).join("")}`;
+  const useTopic = (t) => { $("#topic").value = t; $("#topic").focus(); window.scrollTo(0, 0); toast("Topic filled in — press Start"); };
+  v.querySelectorAll("[data-step]").forEach((b) => b.onclick = () => {
+    const s = d.steps[Number(b.dataset.step)];
+    if (s.kind === "brief") showBrief(false);
+    else if (s.kind === "proposals") openSession(s.file);
+    else if (s.kind === "questions") showCanon("questions");
+    else if (s.kind === "bible") $("#bibleBtn").click();
+    else useTopic(s.topic);
+  });
+  v.querySelectorAll("[data-plan]").forEach((b) => b.onclick = () => useTopic(b.dataset.plan));
+}
+function showOverview() { closeForm(); S.current = null; S.detail = null; setHash(); renderSessions(); renderDashboard(); }
+
+function closeForm() {
+  S.view = "session"; $("#formCard").hidden = true; $("#sessionCard").hidden = false;
+  if (S.slug) $("#projectAside").hidden = false;
+  if (S.slug && !S.current) renderDashboard();
+}
+
+function showNewProject() {
+  S.view = "new";
+  const f = $("#formCard"), agents = S.choices.agents;
+  const opts = (seat, def) => agents.filter((a) => seat !== "lead" || a.can_lead)
+    .map((a) => `<option value="${esc(a.agent)}" ${a.agent === def ? "selected" : ""}>${esc(a.name)}</option>`).join("");
+  f.innerHTML = `<h2>New project</h2>
+    <label for="npName">Name</label><input type="text" id="npName" maxlength="100" placeholder="e.g. The Lantern Coast">
+    <label>Sessions are written in English. Also translate them into:</label>
+    <div class="checks">${S.choices.languages.map((l) => `<label><input type="checkbox" data-lang="${esc(l.code)}"> ${esc(l.name)}</label>`).join("")}</div>
+    <details style="margin-top:10px"><summary>Who sits in the room</summary>
+      <div class="row" style="margin-top:6px">
+        <label style="margin:0">Lead (writes the bible) <select id="npLead" style="width:auto">${opts("lead", "claude")}</select></label>
+        <label style="margin:0">Critic <select id="npCritic" style="width:auto">${opts("critic", "gemini")}</select></label>
+      </div></details>
+    <div class="row" style="margin-top:14px"><button class="primary" id="npCreate">Create, then write the brief</button>
+      ${S.slug ? `<button id="npCancel">Cancel</button>` : ""}</div>`;
+  $("#sessionCard").hidden = true; $("#projectAside").hidden = true; f.hidden = false;
+  $("#npName").focus();
+  const cancel = $("#npCancel"); if (cancel) cancel.onclick = closeForm;
+  $("#npCreate").onclick = async () => {
+    const name = $("#npName").value.trim();
+    if (!name) return toast("Give the project a name");
+    const languages = [...f.querySelectorAll("[data-lang]:checked")].map((c) => c.dataset.lang);
+    try {
+      const r = await api("/api/projects", { name, languages, lead: $("#npLead").value, critic: $("#npCritic").value });
+      toast("Created " + name);
+      S.slug = r.slug; S.current = null; S.detail = null; localStorage.setItem("wr_project", r.slug); setHash();
+      await refresh(); showBrief(true);
+    } catch (e) { toast(e.message); }
+  };
+}
+
+async function showBrief(isNew) {
+  let d;
+  try { d = await api(P("/brief")); } catch (e) { return toast(e.message); }
+  S.view = "brief"; S.brief = { data: d, isNew, dirty: false, mode: localStorage.getItem("wr_brief_mode") || "form" };
+  $("#sessionCard").hidden = true; $("#projectAside").hidden = false; $("#formCard").hidden = false;
+  renderBrief();
+}
+function renderBrief() {
+  const B = S.brief, d = B.data, f = $("#formCard"), form = d.form;
+  const seg = `<div class="seg"><button data-mode="form" class="${B.mode === "form" ? "on" : ""}">Form</button><button data-mode="text" class="${B.mode === "text" ? "on" : ""}">Advanced (BRIEF.md)</button></div>`;
+  const known = form.sections.filter((x) => !x.custom), own = form.sections.filter((x) => x.custom);
+  const sec = (x, i) => `<div style="margin:14px 0"><label style="color:var(--ink);font-weight:600;font-size:14px" for="bs${i}">${esc(x.title)}</label>
+    ${x.fields.length ? x.fields.map((fl, j) => `<div class="row" style="margin:4px 0;flex-wrap:nowrap"><span class="muted" style="min-width:14em;font-size:13px">${esc(fl)}</span>
+        <input type="text" data-s="${i}" data-field="${esc(fl)}" value="${esc(x.values[fl])}" placeholder="TBD"></div>`).join("")
+        + `<textarea data-s="${i}" data-notes placeholder="Anything else for this section (optional)" style="min-height:40px">${esc(x.notes)}</textarea>`
+      : `<textarea id="bs${i}" data-s="${i}" placeholder="${esc(x.hint || "")}">${esc(x.value)}</textarea>`}</div>`;
+  f.innerHTML = `<div class="row"><h2 style="margin:0">Brief · ${esc(S.project.name || S.slug)}</h2><span class="spacer"></span>${seg}</div>
+    <p class="muted" style="margin:6px 0 0;font-size:13px">${B.isNew ? "The project is ready. Now the most important part: your vision (short answers are fine). " : ""}Both agents read this every turn (BRIEF.md).
+      ${B.mode === "form" ? `<b>${form.filled} of ${form.total}</b> sections filled.` : "Edit the file as it is; the form reads it back."}</p>
+    ${B.mode === "form" ? known.map((x) => sec(x, form.sections.indexOf(x))).join("")
+        + (own.length ? `<h3 style="margin-top:22px;font-size:14px">Other sections <span class="muted" style="font-weight:400">(yours, kept as written)</span></h3>`
+           + own.map((x) => sec(x, form.sections.indexOf(x))).join("") : "")
+      : `<textarea id="briefText" class="brief" style="margin-top:10px">${esc(d.text)}</textarea>`}
+    <div class="row" style="margin-top:10px"><button class="primary" id="briefSave">Save brief</button><button id="briefCancel">${B.isNew ? "Later" : "Close"}</button></div>`;
+  const fit = (t) => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 4, 420) + "px"; };
+  f.querySelectorAll("textarea[data-s]").forEach((t) => { fit(t); t.addEventListener("input", () => fit(t)); });   // grow with the answer
+  f.querySelectorAll("input, textarea").forEach((el) => el.addEventListener("input", () => { B.dirty = true; }));
+  f.querySelectorAll("[data-mode]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.mode === B.mode) return;
+    if (B.dirty) {
+      if (!confirm("Save your changes before switching?")) return;
+      if (!await saveBrief(false)) return;
+    }
+    B.mode = b.dataset.mode; localStorage.setItem("wr_brief_mode", B.mode); renderBrief();
+  });
+  $("#briefCancel").onclick = () => { if (!B.dirty || confirm("Close without saving?")) closeForm(); };
+  $("#briefSave").onclick = async () => { if (await saveBrief(true)) { if (B.isNew) $("#topic").focus(); } };
+}
+function briefFromForm() {
+  const sections = S.brief.data.form.sections.map((x) => ({ title: x.title, value: x.value, values: { ...(x.values || {}) }, notes: x.notes }));
+  $("#formCard").querySelectorAll("[data-s]").forEach((el) => {
+    const x = sections[Number(el.dataset.s)];
+    if (el.dataset.field !== undefined) x.values[el.dataset.field] = el.value;
+    else if (el.dataset.notes !== undefined) x.notes = el.value;
+    else x.value = el.value;
+  });
+  return { sections };
+}
+async function saveBrief(close) {
+  const B = S.brief, body = B.mode === "form" ? { form: briefFromForm() } : { text: $("#briefText").value };
+  try {
+    const r = await api(P("/brief"), body);
+    B.data = r; B.dirty = false; toast("Brief saved");
+    if (close) closeForm(); else renderBrief();
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+
+// ---------- header / live log
+let tick = null;
+function renderStatus() {
+  const j = S.job, el = $("#status");
+  clearInterval(tick);
+  const where = j.project && j.project !== S.slug ? " · " + projectName(j.project) : "";
+  if (j.running) {
+    const upd = () => el.textContent = "Running · " + (j.label || j.kind) + where + " · " + ago(j.started);
+    el.className = "pill run"; upd(); tick = setInterval(upd, 1000);
+  } else if (j.kind) {
+    const stopped = j.exit !== 0 && (j.stopped || j.exit < 0);
+    el.className = "pill " + (j.exit === 0 ? "ok" : stopped ? "" : "bad");
+    el.textContent = (j.exit === 0 ? "Finished · " : stopped ? "Stopped · " : "Failed · ") + (j.label || j.kind) + where;
+  } else { el.className = "pill"; el.textContent = "Idle"; }
+  $("#stopBtn").hidden = !j.running;
+  $("#liveCard").hidden = !j.kind && !(j.queue || []).length;
+  const q = $("#queue");
+  q.innerHTML = (j.queue || []).map((w, i) => `<li><span>${i ? "then" : "Next"}: ${esc(w.label)}${w.project !== S.slug ? " · " + esc(projectName(w.project)) : ""}</span>
+    <button class="small" data-cancel="${w.id}">Cancel</button></li>`).join("");
+  q.querySelectorAll("[data-cancel]").forEach((b) => b.onclick = () => api("/api/cancel", { id: Number(b.dataset.cancel) }).catch((e) => toast(e.message)));
+  if (j.running && j.file && !S.current && j.project === S.slug && S.view === "session") openSession(j.file);
+}
+const mine = (file) => S.job.running && S.job.project === S.slug && S.job.file === file;
+function renderLog() {
+  const el = $("#log");
+  el.textContent = S.log.join("\n");
+  if ($("#follow").checked) el.scrollTop = el.scrollHeight;
+}
+
+// ---------- sessions list
+function renderSessions() {
+  const ul = $("#sessions");
+  if (!S.sessions.length) { ul.innerHTML = '<li class="muted">No sessions yet.</li>'; return; }
+  ul.innerHTML = S.sessions.map((s) => `<li data-file="${esc(s.file)}" class="${s.file === S.current ? "active" : ""}">
+      <div class="t">${esc(s.title)}</div>
+      <div class="m">${s.rounds} rounds · ${ago(s.mtime)} ago${s.translations.length ? " · " + s.translations.map((c) => c.toUpperCase()).join(" ") : ""}${mine(s.file) ? " · <b>running</b>" : ""}</div></li>`).join("");
+  ul.querySelectorAll("li[data-file]").forEach((li) => li.onclick = () => openSession(li.dataset.file));
+}
+function openSession(file) { if (S.view !== "session") closeForm(); S.current = file; setHash(); renderSessions(); loadSession(file); }
+
+async function loadSession(file, keepScroll) {
+  try {
+    const d = await api(P("/session?file=" + encodeURIComponent(file)));
+    if (file !== S.current) return;
+    const same = S.detail && S.detail.file === d.file && JSON.stringify(S.detail) === JSON.stringify(d);
+    if (same) return;
+    const a = document.activeElement;
+    if (keepScroll && S.detail && S.detail.file === d.file && a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) {
+      S.pending = d; a.addEventListener("blur", () => { if (S.pending) { S.detail = S.pending; S.pending = null; renderSession(true); } }, { once: true });
+      return;   // don't wipe what you're typing; update when you leave the box
+    }
+    S.detail = d; renderSession(keepScroll);
+  } catch (e) { $("#sessionView").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+
+// ---------- one session
+function renderSession(keepScroll) {
+  const d = S.detail, v = $("#sessionView");
+  const y = window.scrollY;
+  v.className = "";
+  const lang = S.lang !== "en" && d.translations[S.lang] ? S.lang : "en";
+  const langBtn = (code, name, have) => `<button data-lang="${esc(code)}" class="${lang === code ? "on" : ""}" ${have ? "" : `disabled title="No ${esc(name)} translation yet"`}>${esc(code.toUpperCase())}</button>`;
+  const langs = S.project.languages.length
+    ? `<div class="seg">${langBtn("en", "English", true)}${S.project.languages.map((l) => langBtn(l.code, l.name, d.translations[l.code])).join("")}</div>` : "";
+  const title = (d.en.match(/^# Session: (.+)$/m) || [, d.file])[1];
+  v.innerHTML = `
+    <div class="row"><div style="font-size:19px;font-weight:650">${esc(title)}</div><span class="spacer"></span>
+      <button class="small only-narrow" onclick="document.querySelector('aside').scrollIntoView({behavior:'smooth'})">Sessions ↓</button>
+      ${langs}</div>
+    <div id="audioBox"></div>
+    <div class="tabs"><button data-tab="summary" class="${S.tab === "summary" ? "on" : ""}">Summary & answers</button>
+      <button data-tab="full" class="${S.tab === "full" ? "on" : ""}">Full discussion</button></div>
+    <div id="tabBody"></div>`;
+  v.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => { S.lang = b.dataset.lang; localStorage.setItem("wr_lang", S.lang); renderSession(true); });
+  v.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; renderSession(true); });
+  renderAudio(lang);
+  if (S.tab === "full") renderFull(lang); else renderSummary(lang);
+  renderStatus();
+  if (keepScroll) window.scrollTo(0, y);
+}
+
+function renderAudio(lang) {
+  const d = S.detail, box = $("#audioBox");
+  const old = $("#player"), keep = old && old.getAttribute("src") ? { src: old.getAttribute("src"), t: old.currentTime, paused: old.paused } : null;
+  const files = d.audio.filter((a) => a.lang === lang && !a.sample);
+  const label = (a) => (a.summary ? "Summary" : "Full") + " · " + a.engine;
+  if (!files.some((a) => a.url === S.playing)) S.playing = (files.find((a) => a.summary && a.engine === "edge") || files.find((a) => a.summary) || files[0] || {}).url || null;
+  box.innerHTML = `<div class="card" style="margin:12px 0;padding:10px 12px">
+    <div class="row"><b style="font-size:14px">Listen</b><span class="muted" style="font-size:13px">${lang.toUpperCase()}</span><span class="spacer"></span>
+      <div class="seg" id="speed">${[1, 1.15, 1.3, 1.5].map((r) => `<button data-r="${r}">${r}×</button>`).join("")}</div></div>
+    ${files.length ? `<div class="audio-list">${files.map((a) => `<span class="chip ${a.url === S.playing ? "on" : ""}" data-url="${esc(a.url)}">${esc(label(a))}</span>`).join("")}</div>
+      <audio id="player" controls preload="none" src="${esc(S.playing)}"></audio>`
+      : `<p class="muted" style="margin:6px 0">No audio for this language yet.</p>`}
+    <div class="row" style="margin-top:8px">
+      <button class="small" data-mk="summary">Make summary audio</button>
+      <button class="small" data-mk="full">Make full audio</button>
+      ${S.project.languages.filter((l) => !d.translations[l.code]).map((l) => `<button class="small" data-tr="${esc(l.code)}">Translate to ${esc(l.name)}</button>`).join("")}
+    </div></div>`;
+  const player = $("#player");
+  const rate = parseFloat(localStorage.getItem("wr_rate") || "1");
+  if (player && keep && keep.src === player.getAttribute("src") && keep.t > 0) {   // a refresh doesn't interrupt listening
+    player.preload = "auto"; player.currentTime = keep.t; if (!keep.paused) player.play().catch(() => {});
+  }
+  if (player) {
+    player.playbackRate = rate;
+    player.onratechange = () => localStorage.setItem("wr_rate", player.playbackRate);
+  }
+  box.querySelectorAll("#speed button").forEach((b) => {
+    b.classList.toggle("on", parseFloat(b.dataset.r) === rate);
+    b.onclick = () => { localStorage.setItem("wr_rate", b.dataset.r); if (player) player.playbackRate = parseFloat(b.dataset.r); renderAudioSpeed(); };
+  });
+  box.querySelectorAll(".chip").forEach((c) => c.onclick = () => { S.playing = c.dataset.url; renderAudio(lang); $("#player").play(); });
+  box.querySelectorAll("[data-mk]").forEach((b) => b.onclick = () => run(P("/listen"), { file: d.file, lang: "all", summary: b.dataset.mk === "summary" }));
+  box.querySelectorAll("[data-tr]").forEach((b) => b.onclick = () => run(P("/translate"), { file: d.file, lang: b.dataset.tr }));
+}
+function renderAudioSpeed() { const r = parseFloat(localStorage.getItem("wr_rate") || "1"); document.querySelectorAll("#speed button").forEach((b) => b.classList.toggle("on", parseFloat(b.dataset.r) === r)); }
+
+function renderFull(lang) {
+  const body = $("#tabBody");
+  body.innerHTML = `<div class="md">${md(lang === "en" ? S.detail.en : S.detail.translations[lang])}</div>`;
+  body.querySelectorAll(".md h3").forEach((h) => { const m = h.textContent.match(/^(Claude|Gemini|Codex)\b/); if (m) h.className = m[1].toLowerCase(); });
+}
+
+const L = {
+  en: { props: "Proposed decisions", qs: "Questions for you", none: "None.", note: "Anything else for the room", notePh: "Direction, constraints, ideas…",
+        ansPh: "Your answer (in any language)", send: "Send answers & continue", next: "Start next topic", lock: "Lock", edit: "Edit & lock", locked: "Locked in DECISIONS.md", rounds: "rounds" },
+  tr: { props: "Önerilen kararlar", qs: "Sana sorular", none: "Yok.", note: "Odaya eklemek istediğin başka bir şey", notePh: "Yön, kısıtlar, fikirler…",
+        ansPh: "Cevabın (Türkçe ya da İngilizce)", send: "Cevapları gönder ve devam et", next: "Sonraki konuyu başlat", lock: "Kilitle", edit: "Düzenle ve kilitle", locked: "DECISIONS.md'de kilitli", rounds: "tur" },
+};
+function renderSummary(lang) {
+  const d = S.detail, body = $("#tabBody"), t = L[lang] || L.en;
+  const en = d.synthesis.en, loc = (lang !== "en" && d.synthesis[lang]) || en;
+  if (!en) { body.innerHTML = `<div class="empty">This session has no summary yet${mine(d.file) ? " — it's still running." : "."}</div>`; return; }
+  const key = (q) => d.file + "::" + q;
+  const blocks = loc.blocks.map((b) => `<div style="margin:10px 0"><b>${esc(b.title)}</b>${b.text ? `<div class="md">${md(b.text)}</div>` : ""}
+      ${b.items.length ? `<ul class="md">${b.items.map((i) => `<li>${md(i).replace(/^<p>|<\/p>\s*$/g, "")}</li>`).join("")}</ul>` : ""}</div>`).join("");
+  const props = en.proposals.map((p, i) => {
+    const shown = (loc.proposals && loc.proposals[i]) || p, locked = en.locked[i];
+    return `<div class="item"><div>${esc(shown)}</div>${shown !== p ? `<div class="en">${esc(p)}</div>` : ""}
+      <div class="row" style="margin-top:6px">${locked ? `<span class="badge">${t.locked}</span>`
+        : `<button class="small primary" data-lock="${i}">${t.lock}</button><button class="small" data-edit="${i}">${t.edit}</button>`}</div></div>`;
+  }).join("");
+  const qs = en.questions.map((q, i) => {
+    const shown = (loc.questions && loc.questions[i]) || q;
+    return `<div class="item"><div>${esc(shown)}</div>${shown !== q ? `<div class="en">${esc(q)}</div>` : ""}
+      <textarea data-q="${i}" placeholder="${t.ansPh}">${esc(S.answers[key(q)] || "")}</textarea></div>`;
+  }).join("");
+  const next = en.blocks.find((b) => /next topic/i.test(b.title));
+  body.innerHTML = `${blocks}
+    <h3 style="margin-top:22px">${t.props} <span class="muted" style="font-weight:400;font-size:13px">(${en.proposals.length})</span></h3>
+    ${props || `<p class="muted">${t.none}</p>`}
+    <h3 style="margin-top:22px">${t.qs}</h3>
+    ${qs || `<p class="muted">${t.none}</p>`}
+    <label for="note">${t.note}</label>
+    <textarea id="note" placeholder="${t.notePh}">${esc(S.answers[key("__note")] || "")}</textarea>
+    <div class="row" style="margin-top:10px">
+      <select id="resumeRounds" style="width:auto">${[1, 2, 3, 4].map((n) => `<option ${n === 2 ? "selected" : ""} value="${n}">${n} ${t.rounds}</option>`).join("")}</select>
+      <button class="primary" id="resumeBtn">${t.send}</button>
+      ${next && next.text ? `<button id="nextBtn">${t.next}</button>` : ""}
+    </div>`;
+  body.querySelectorAll("textarea[data-q]").forEach((t) => t.oninput = () => { S.answers[key(en.questions[t.dataset.q])] = t.value; saveAnswers(); });
+  $("#note").oninput = (e) => { S.answers[key("__note")] = e.target.value; saveAnswers(); };
+  body.querySelectorAll("[data-lock]").forEach((b) => b.onclick = () => lock(en.proposals[b.dataset.lock]));
+  body.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => { const t = prompt("Edit the decision before locking it:", en.proposals[b.dataset.edit]); if (t) lock(t); });
+  $("#resumeBtn").onclick = () => {   // the server writes the note and records the answers in OPEN_QUESTIONS.md
+    const answers = en.questions.map((q) => ({ question: q, answer: (S.answers[key(q)] || "").trim() })).filter((a) => a.answer);
+    const note = (S.answers[key("__note")] || "").trim();
+    if (!answers.length && !note && !confirm("Continue without any answers or note?")) return;
+    run(P("/resume"), { file: d.file, rounds: $("#resumeRounds").value, answers, note }, () => {
+      en.questions.forEach((q) => delete S.answers[key(q)]); delete S.answers[key("__note")]; saveAnswers();
+    });
+  };
+  const nb = $("#nextBtn"); if (nb) nb.onclick = () => { $("#topic").value = next.text; $("#topic").focus(); window.scrollTo(0, 0); toast("Topic filled in — press Start"); };
+}
+
+// ---------- canon: decisions and open questions
+async function showCanon(view) {
+  S.view = view;
+  $("#sessionCard").hidden = true; $("#projectAside").hidden = false; $("#formCard").hidden = false;
+  await refreshCanon();
+}
+async function refreshCanon() {
+  const view = S.view, f = $("#formCard"), a = document.activeElement;
+  if (f.contains(a) && a.tagName === "TEXTAREA" && !f.hidden) return;   // don't redraw under your typing
+  try {
+    if (view === "decisions") renderDecisions(f, (await api(P("/decisions"))).decisions);
+    else renderQuestions(f, (await api(P("/questions"))).questions);
+  } catch (e) { toast(e.message); }
+}
+const closeBtn = `<button class="small" data-close>Close</button>`;
+
+// ---------- job history: what ran, how it ended, and its output (kept on disk in .logs/)
+async function showHistory() {
+  S.view = "history"; S.historyLog = null;
+  $("#sessionCard").hidden = true; $("#formCard").hidden = false;
+  await renderHistory();
+}
+const outcome = (e) => e.exit === 0 ? ["done", "badge"] : e.stopped || e.exit < 0 ? ["stopped", "badge off"] : [`failed (exit ${e.exit})`, "badge bad"];
+const duration = (e) => { const s = Math.round((e.ended || e.started) - e.started); return s < 90 ? s + " s" : Math.round(s / 60) + " min"; };
+async function renderHistory() {
+  const f = $("#formCard"), all = localStorage.getItem("wr_history_all") === "1";
+  let jobs;
+  try { jobs = (await api("/api/jobs" + (all || !S.slug ? "" : "?project=" + encodeURIComponent(S.slug)))).jobs; } catch (e) { return toast(e.message); }
+  if (S.view !== "history") return;
+  f.innerHTML = `<div class="row"><h2 style="margin:0">Job history</h2><span class="spacer"></span>
+      <label style="margin:0"><input type="checkbox" id="histAll" ${all ? "checked" : ""}> every project</label>${closeBtn}</div>
+    ${jobs.length ? jobs.map((e, i) => { const [word, cls] = outcome(e); return `<div class="item">
+      <div class="row"><b>${esc(e.label || e.kind)}</b><span class="${cls}">${esc(word)}</span><span class="spacer"></span>
+        ${e.log ? `<button class="small" data-log="${i}">${S.historyLog === e.log ? "Hide log" : "Log"}</button>` : ""}</div>
+      <div class="meta">${new Date(e.started * 1000).toLocaleString()} · ${duration(e)}${all ? " · " + esc(projectName(e.project)) : ""}</div>
+      ${S.historyLog === e.log ? `<div class="log" id="histLog" style="margin-top:8px">Loading…</div>` : ""}</div>`; }).join("")
+      : '<p class="muted">No finished jobs yet.</p>'}`;
+  wireClose(f);
+  $("#histAll").onchange = (ev) => { localStorage.setItem("wr_history_all", ev.target.checked ? "1" : "0"); renderHistory(); };
+  f.querySelectorAll("[data-log]").forEach((b) => b.onclick = () => {
+    const e = jobs[Number(b.dataset.log)];
+    S.historyLog = S.historyLog === e.log ? null : e.log; renderHistory();
+  });
+  if (S.historyLog && $("#histLog")) {
+    try {
+      const r = await fetch("/api/jobs/" + encodeURIComponent(S.historyLog));
+      $("#histLog").textContent = r.ok ? (await r.text()) || "(no output)" : "This log is gone.";
+    } catch (e) { $("#histLog").textContent = e.message; }
+  }
+}
+function wireClose(f) { f.querySelector("[data-close]").onclick = closeForm; }
+
+function renderDecisions(f, all) {
+  if (S.view !== "decisions") return;
+  const showAll = !!S.showAllDecisions, shown = all.filter((d) => showAll || d.status === "active");
+  const off = all.length - all.filter((d) => d.status === "active").length;
+  const src = (d) => d.source.startsWith("discussion/") ? `<a href="#${encodeURIComponent(S.slug)}/${encodeURIComponent(d.source.slice(11))}">${esc(d.source)}</a>` : esc(d.source);
+  f.innerHTML = `<div class="row"><h2 style="margin:0">Decisions · ${esc(S.project.name || S.slug)}</h2><span class="spacer"></span>
+      ${off ? `<label style="margin:0"><input type="checkbox" id="decAll" ${showAll ? "checked" : ""}> revoked & superseded (${off})</label>` : ""}${closeBtn}</div>
+    <p class="muted" style="font-size:13px;margin:6px 0 0">Canon, in DECISIONS.md. Revoking or superseding keeps the entry, struck through; run <b>Update bible</b> afterwards.</p>
+    ${shown.length ? shown.map((d) => `<div class="item ${d.status === "active" ? "" : "off"}"><div>${esc(d.text)}</div>
+      <div class="meta"><b>${esc(d.id)}</b> · ${esc(d.date)}${d.source ? " · " + src(d) : ""}</div>
+      <div class="row" style="margin-top:6px">${d.status === "active"
+        ? `<button class="small" data-supersede="${esc(d.id)}">Supersede…</button><button class="small" data-revoke="${esc(d.id)}">Revoke</button>`
+        : `<span class="badge off">${d.status === "superseded" ? "Superseded by " + esc(d.superseded_by) : "Revoked"} · ${esc(d.changed)}</span>`}</div></div>`).join("")
+      : `<div class="empty">No decisions yet. Lock proposals from a session's summary.</div>`}`;
+  wireClose(f);
+  const all_ = $("#decAll"); if (all_) all_.onchange = (e) => { S.showAllDecisions = e.target.checked; renderDecisions(f, all); };
+  f.querySelectorAll("[data-revoke]").forEach((b) => b.onclick = async () => {
+    if (!confirm(`Revoke ${b.dataset.revoke}? It stays in DECISIONS.md, struck through, and stops being canon.`)) return;
+    try { await api(P("/revoke"), { id: b.dataset.revoke }); toast(b.dataset.revoke + " revoked"); refreshCanon(); } catch (e) { toast(e.message); }
+  });
+  f.querySelectorAll("[data-supersede]").forEach((b) => b.onclick = async () => {
+    const old = all.find((d) => d.id === b.dataset.supersede);
+    const text = prompt(`The decision that replaces ${old.id}:`, old.text);
+    if (!text || text.trim() === old.text) return;
+    try { const r = await api(P("/supersede"), { id: old.id, text }); toast(`${r.id} supersedes ${old.id}`); refreshCanon(); } catch (e) { toast(e.message); }
+  });
+}
+
+function renderQuestions(f, all) {
+  if (S.view !== "questions") return;
+  const open = all.filter((q) => q.status === "open"), closed = all.filter((q) => q.status !== "open");
+  const groups = [];
+  open.forEach((q) => { let g = groups.find((g) => g.source === q.source); if (!g) groups.push(g = { source: q.source, qs: [] }); g.qs.push(q); });
+  const sessionOf = (source) => { const file = source.startsWith("discussion/") ? source.slice(11) : ""; return S.sessions.some((s) => s.file === file) ? file : null; };
+  const akey = (q) => "q::" + S.slug + "::" + q.id;
+  f.innerHTML = `<div class="row"><h2 style="margin:0">Open questions · ${esc(S.project.name || S.slug)}</h2><span class="spacer"></span>${closeBtn}</div>
+    <p class="muted" style="font-size:13px;margin:6px 0 0">From each session's summary (OPEN_QUESTIONS.md). Answers are recorded there; <b>Answer & continue</b> also gives them to the room.</p>
+    ${groups.length ? groups.map((g, gi) => { const file = sessionOf(g.source); return `<h3 style="margin:18px 0 4px;font-size:14px">${file
+        ? `<a href="#${encodeURIComponent(S.slug)}/${encodeURIComponent(file)}">${esc((S.sessions.find((s) => s.file === file) || {}).title || file)}</a>` : esc(g.source || "Other")}</h3>
+      ${g.qs.map((q) => `<div class="item"><div>${esc(q.text)}</div>
+        <textarea data-qid="${q.id}" placeholder="Your answer (in any language)">${esc(S.answers[akey(q)] || "")}</textarea>
+        <div class="row" style="margin-top:6px"><button class="small" data-save="${q.id}">Save answer</button><button class="small" data-dismiss="${q.id}">Dismiss</button></div></div>`).join("")}
+      ${file ? `<div class="row"><button class="primary small" data-continue="${gi}">Answer & continue this session</button></div>` : ""}`; }).join("")
+      : `<div class="empty">No open questions.</div>`}
+    ${closed.length ? `<details style="margin-top:16px"><summary>Answered or dismissed (${closed.length})</summary>${closed.map((q) => `<div class="item off"><div>${esc(q.text)}</div>
+      <div class="meta">${q.status === "answered" ? "Answered " + esc(q.date) + ": " + esc(q.answer) : "Dismissed " + esc(q.date)}</div></div>`).join("")}</details>` : ""}`;
+  wireClose(f);
+  const byId = (id) => all.find((q) => q.id === Number(id));
+  f.querySelectorAll("textarea[data-qid]").forEach((t) => t.oninput = () => { S.answers[akey(byId(t.dataset.qid))] = t.value; saveAnswers(); });
+  const done = (q) => { delete S.answers[akey(q)]; saveAnswers(); };
+  f.querySelectorAll("[data-save]").forEach((b) => b.onclick = async () => {
+    const q = byId(b.dataset.save), answer = (S.answers[akey(q)] || "").trim();
+    if (!answer) return toast("Write an answer first");
+    try { await api(P("/answer"), { id: q.id, answer }); done(q); toast("Answer saved"); refreshCanon(); } catch (e) { toast(e.message); }
+  });
+  f.querySelectorAll("[data-dismiss]").forEach((b) => b.onclick = async () => {
+    const q = byId(b.dataset.dismiss);
+    if (!confirm("Dismiss this question? It stays in OPEN_QUESTIONS.md, ticked.")) return;
+    try { await api(P("/dismiss"), { id: q.id }); done(q); refreshCanon(); } catch (e) { toast(e.message); }
+  });
+  f.querySelectorAll("[data-continue]").forEach((b) => b.onclick = () => {
+    const g = groups[Number(b.dataset.continue)], file = sessionOf(g.source);
+    const answers = g.qs.map((q) => ({ question: q.text, answer: (S.answers[akey(q)] || "").trim() })).filter((a) => a.answer);
+    if (!answers.length) return toast("Answer at least one question first");
+    run(P("/resume"), { file, rounds: 2, answers }, () => { g.qs.forEach(done); refreshCanon(); });
+  });
+}
+
+async function lock(text) {
+  try { const r = await api(P("/decision"), { file: S.detail.file, text }); toast(r.id + " locked"); loadSession(S.current, true); }
+  catch (e) { toast(e.message); }
+}
+async function run(path, body, onOk) {
+  try { const r = await api(path, body); toast(r.queued ? `Queued (${r.queued} waiting)` : "Started"); if (onOk) onOk(); $("#liveCard").hidden = false; }
+  catch (e) { toast(e.message); }
+}
+
+// ---------- wiring
+$("#startBtn").onclick = () => {
+  const topic = $("#topic").value.trim();
+  if (!topic) return toast("Write a topic first");
+  S.current = null;
+  run(P("/run"), { topic, rounds: $("#rounds").value, critic_first: $("#criticFirst").checked }, () => { $("#topic").value = ""; });
+};
+$("#bibleBtn").onclick = () => confirm(`Update the bible from DECISIONS.md, then have ${S.project.critic ? S.project.critic.name : "the critic"} review it?`) && run(P("/update-bible"), {});
+$("#stopBtn").onclick = () => confirm("Stop the running job?") && api("/api/stop", {}).catch((e) => toast(e.message));
+$("#projectSel").onchange = (e) => switchProject(e.target.value);
+$("#newProjectBtn").onclick = showNewProject;
+$("#briefBtn").onclick = () => showBrief(false);
+$("#overviewBtn").onclick = showOverview;
+$("#historyBtn").onclick = showHistory;
+document.querySelectorAll("[data-export]").forEach((b) => b.onclick = async () => {
+  const parts = [...document.querySelectorAll("#exportParts input:checked")].map((i) => i.value);
+  if (!parts.length) return toast("Tick at least one part");
+  const url = P("/export?format=" + b.dataset.export + "&parts=" + parts.join(","));
+  const r = await fetch(url, { method: "HEAD" }).catch(() => null);   // a refusal comes back as JSON: show it
+  if (r && !r.ok) { const e = await fetch(url).then((x) => x.json()).catch(() => ({})); return toast(e.error || r.statusText); }
+  if (b.dataset.export === "html") window.open(url, "_blank", "noopener");
+  else { const a = document.createElement("a"); a.href = url; a.download = ""; document.body.append(a); a.click(); a.remove(); }
+});
+$("#decisionsBtn").onclick = () => showCanon("decisions");
+$("#questionsBtn").onclick = () => showCanon("questions");
+function fromHash() {   // #<project>/<session file>
+  const [slug, file] = location.hash.slice(1).split("/").map(decodeURIComponent);
+  return { slug: slug || null, file: file || null };
+}
+{ const h = fromHash(); if (h.slug) { S.slug = h.slug; S.current = h.file; } }
+window.addEventListener("hashchange", () => {
+  const h = fromHash();
+  if (h.slug && h.slug !== S.slug) { switchProject(h.slug); if (h.file) openSession(h.file); }
+  else if (h.file && h.file !== S.current) openSession(h.file);
+});
+connect();
+</script>
+</body>
+</html>

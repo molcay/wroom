@@ -1,0 +1,52 @@
+[project]
+name = "wroom"
+version = "0.1.0"
+description = "Writers' room tooling: two AI agents discuss, a human locks decisions"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["writing", "storytelling", "game-design", "ai-agents", "claude", "gemini", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Artistic Software",
+    "Topic :: Text Processing :: Markup :: Markdown",
+]
+authors = [
+    { name = "M. Olcay TERCANLI", email = "molcaytercanli@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "edge-tts>=7.4.2",
+    "piper-tts>=1.9.2",
+    "starlette>=1.10.0",
+    "uvicorn>=0.58.0",
+]
+
+[project.scripts]
+wr = "wroom.cli:main"
+wroom = "wroom.cli:main"   # the same CLI, under the package's name
+
+[project.urls]
+Homepage = "https://github.com/molcay/wroom"
+Changelog = "https://github.com/molcay/wroom/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["uv_build>=0.9.7,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
