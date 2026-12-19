@@ -29,6 +29,7 @@ The format is parsed by the web UI, approve, listen and translate:
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -274,3 +275,54 @@ def parse_synthesis(body: str) -> Synthesis:
 def read_synthesis(path: Path) -> Synthesis | None:
     body = last_synthesis(path.read_text(encoding="utf-8"))
     return parse_synthesis(body) if body else None
+
+
+# --- parts: what translation and audio are made of ----------------------------------------------
+
+_SPEAKER_HEAD = re.compile(r"^### (%s) — " % "|".join(SPEAKERS))   # "round" may be translated
+_SYNTHESIS_HEAD = re.compile(r"^## (?:%s)\s*$" % "|".join(map(re.escape, SYNTHESIS_HEADINGS)))
+_RULE = re.compile(r"^---\s*$")
+
+
+def _opens_continuation(lines: list[str], i: int) -> bool:
+    """A rule whose next non-blank line is a '## ' heading: '---' + '## Continued <date>'."""
+    for line in lines[i + 1:]:
+        if line.strip():
+            return line.startswith("## ")
+    return False
+
+
+def split_parts(text: str) -> list[str]:
+    """A session, or a translated copy, cut where its parts begin: each turn, each synthesis and
+    each continuation (the rule, '## Continued …' and the showrunner's note). What comes before the
+    first is the opening. Sessions only grow at the end, so the parts already there never change:
+    translations and audio are kept part by part. "".join(parts) gives the text back."""
+    lines = text.splitlines(keepends=True)
+    starts = [0] + [i for i, line in enumerate(lines) if i and (
+        _SPEAKER_HEAD.match(line) or _SYNTHESIS_HEAD.match(line)
+        or (_RULE.match(line) and _opens_continuation(lines, i)))]
+    parts = ["".join(lines[a:b]) for a, b in zip(starts, starts[1:] + [len(lines)])]
+    return [p for p in parts if p]
+
+
+def part_kind(part: str) -> str:
+    """'opening', 'synthesis', 'continued', or the speaker's name for a turn."""
+    first = next((line for line in part.splitlines() if line.strip()), "")
+    if m := _SPEAKER_HEAD.match(first):
+        return m.group(1)
+    if _SYNTHESIS_HEAD.match(first):
+        return "synthesis"
+    if _RULE.match(first):
+        return "continued"
+    return "opening"
+
+
+def part_title(part: str) -> str:
+    """The part's first heading without the #s ("Claude — round 2", "Özet"), else ''."""
+    m = re.search(r"^#{1,6}\s+(.+?)\s*$", part, re.M)
+    return m.group(1) if m else ""
+
+
+def part_key(part: str) -> str:
+    """Identifies a part's content (surrounding blank lines don't count)."""
+    return hashlib.sha256(part.strip().encode("utf-8")).hexdigest()[:12]

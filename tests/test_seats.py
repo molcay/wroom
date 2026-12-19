@@ -135,7 +135,7 @@ def test_bible_update_and_review_follow_the_seats(codex_room, fake_agents):
 def test_translator_can_be_codex(config, project_dir, fake_agents):
     from wroom import translate
     translate.translate_session(replace(config, translator="codex"), project_dir / "discussion" / SESSION,
-                                config.language("tr"))
+                                config.language("tr"), fresh=True)
     assert [c["bin"] for c in fake_agents.calls()] == ["codex"]
 
 

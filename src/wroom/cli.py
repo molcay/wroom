@@ -259,7 +259,7 @@ def cmd_translate(args: argparse.Namespace, cfg: Config) -> int:
     langs = target_languages(cfg, args.lang)
     src = session.english_source(session.resolve(args.file, cfg.project_dir))
     for lang in langs:
-        out = translate_session(cfg, src, lang)
+        out = translate_session(cfg, src, lang, fresh=args.fresh)
         print(f"Saved: discussion/{out.name}")
     args.commit_message = f"{src.stem} translated ({', '.join(lang.code for lang in langs)})"
     return 0
@@ -291,12 +291,12 @@ def cmd_listen(args: argparse.Namespace, cfg: Config) -> int:
     langs = speech.audio_languages(cfg, args.lang)
     made = speech.listen(cfg, src, langs, args.engine, summary=args.summary, sample=args.sample)
     if args.play:
-        speech.play(made)
+        speech.play(speech.starting_at(made, args.start))
     return 0
 
 
 def cmd_compare_voices(args: argparse.Namespace, cfg: Config) -> int:
-    args.engine, args.summary, args.sample, args.play = "all", True, True, True
+    args.engine, args.summary, args.sample, args.play, args.start = "all", True, True, True, 1
     return cmd_listen(args, cfg)
 
 
@@ -419,6 +419,8 @@ def build_parser() -> argparse.ArgumentParser:
                        help="translate a session into the project's languages (<name>.<lang>.md)")
     s.add_argument("file", nargs="?", help="default: newest session")
     s.add_argument("--lang", help="only this language (default: every language in project.toml)")
+    s.add_argument("--fresh", action="store_true",
+                   help="translate every part again (default: only the parts not translated yet)")
     s.set_defaults(func=cmd_translate, commit="session")
 
     s = sub.add_parser("export", parents=[proj],
@@ -432,13 +434,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--include-empty", action="store_true", help="keep bible chapters that are still entirely TBD")
     s.set_defaults(func=cmd_export)
 
-    s = sub.add_parser("listen", parents=[proj], help="turn a session into audio")
+    s = sub.add_parser("listen", parents=[proj], help="turn a session into audio, a clip per turn (only the new ones)")
     s.add_argument("file", nargs="?", help="default: newest session")
     s.add_argument("--lang", default="all", help="en, one of the project's languages, or all (default)")
     s.add_argument("--engine", choices=["auto", "edge", "piper", "all"], default="auto")
     s.add_argument("--summary", action="store_true", help="only the final synthesis")
     s.add_argument("--sample", action="store_true", help="only the first ~150 words")
     s.add_argument("--play", action="store_true", help="play what was made")
+    s.add_argument("--from", dest="start", type=int, default=1, metavar="N",
+                   help="with --play: start at part N (the clips' numbers)")
     s.set_defaults(func=cmd_listen)
 
     s = sub.add_parser("compare-voices", parents=[proj], help="same short passage with every engine, then play")

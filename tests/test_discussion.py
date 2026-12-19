@@ -4,6 +4,7 @@ read-only agents in the project's folder, and the after-session step."""
 from __future__ import annotations
 
 import re
+import shutil
 from dataclasses import replace
 
 import pytest
@@ -116,17 +117,18 @@ def test_bad_arguments(run_wr):
 
 # --- after the session --------------------------------------------------------------------------
 
-def test_post_session_translates_then_makes_summary_and_full_audio(config, project_dir, fake_agents, fake_speech):
+def test_post_session_translates_then_records_every_part_summary_first(config, project_dir, fake_agents, fake_speech):
     path = session.create_session(config.discussion, "Fresh", 1, "claude")
     session.append_turn(path, "Claude", 1, "A turn.")
     session.append_synthesis(path, "**Summary:** short.\n- PROPOSED: x")
     discussion.post_session(replace(config, auto_translate=True, auto_audio=True), path)
     assert session.translation_path(path, "tr").read_text().startswith("# Oturum: Fresh")
-    made = sorted(p.name for p in config.audio.iterdir())
     stem = path.name.removesuffix(".md")
-    assert made == sorted(f"{stem}.{lang}{kind}.edge.mp3" for lang in ("en", "tr") for kind in (".summary", ""))
-    assert [(c["lang"], "Özet" in c["text"] or "Synthesis" in c["text"]) for c in fake_speech.calls][:2] == \
-        [("en", True), ("tr", True)]
+    assert sorted(p.name for p in (config.audio / stem).iterdir()) == ["en.edge", "tr.edge"]
+    clips = sorted(p.name.split(".")[0] for p in (config.audio / stem / "tr.edge").glob("*.mp3"))
+    assert clips == ["01-oturum-fresh", "02-claude-1-tur", "03-ozet"]
+    assert [c["text"].split(".")[0].strip() for c in fake_speech.calls] == \
+        ["Synthesis", "Session: Fresh", "Claude, round 1", "Özet", "Oturum: Fresh", "Claude, 1"]
 
 
 def test_post_session_failures_never_fail_the_session(config, project_dir, fake_agents, monkeypatch, capsys):
@@ -137,10 +139,11 @@ def test_post_session_failures_never_fail_the_session(config, project_dir, fake_
     discussion.post_session(replace(config, auto_translate=True, auto_audio=True), path)
     err = capsys.readouterr().err
     assert "Turkish translation failed" in err and "--lang tr" in err
-    assert {p.name.split(".")[1] for p in config.audio.iterdir()} == {"en"}  # audio still made, English only
+    assert [p.name for p in (config.audio / path.stem).iterdir()] == ["en.edge"]  # audio still made, English only
 
     def broken(*a):
         raise speech.SpeechError("engine broke")
+    shutil.rmtree(config.audio)  # else every clip is still there and nothing needs an engine
     monkeypatch.setitem(speech.SYNTH, "edge", broken)
     monkeypatch.setitem(speech.SYNTH, "piper", broken)
     discussion.post_session(replace(config, auto_translate=False, auto_audio=True), path)  # does not raise

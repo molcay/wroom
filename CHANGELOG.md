@@ -6,6 +6,22 @@ behaviour). Each release's section is also its GitHub release notes.
 
 ## [Unreleased]
 
+### Changed
+- **Audio by parts:** `wr listen` records one clip per part of a session (the opening, each turn,
+  each synthesis, each continuation) into `discussion/audio/<session>/<lang>.<engine>/`, with a
+  `playlist.json`. A clip is kept while its text, voice and speed stay the same, so after a resume
+  only the new parts are recorded. The summary is the last synthesis's clip (recorded first after
+  a session) instead of a file of its own. `wr listen --play --from N` starts at part N. Samples
+  (`--sample`, `wr compare-voices`) are single files as before.
+- **Translation by parts:** `wr translate` and the after-session step translate only the parts not
+  translated yet, in one call, keeping each part's translation in `discussion/.translated/`. The parts
+  already translated stay word for word the same, so their audio does too. Copies made by 0.1 are
+  taken over as they are; edits made to a copy by hand are kept. `wr translate --fresh` translates
+  everything again.
+- **Web UI player:** lists the session's parts (click to jump, the next one starts by itself),
+  remembers where you stopped in each session and language, and marks the parts not heard yet as
+  new. Whole-session recordings made by 0.1 are still listed, under "Older single-file recordings".
+
 ## [0.1.0] - 2026-12-18
 
 The first release.

@@ -1,18 +1,27 @@
 """Sessions as audio, in English and the project's translation languages.
 
 Two engines, both as libraries: **edge** (Microsoft neural voices through `edge-tts`, online) and
-**piper** (offline, `piper-tts` with voices in .tts/piper-voices/). Files are saved as
-`<project>/discussion/audio/<stem>.<lang>[.summary][.sample].<engine>.(mp3|m4a)`.
+**piper** (offline, `piper-tts` with voices in .tts/piper-voices/).
+
+A session is read part by part (`session.split_parts`: the opening, each turn, synthesis and
+continuation), one clip each, in `discussion/audio/<stem>/<lang>.<engine>/`:
+`NN-<title>.<key>.(mp3|m4a)`, where the key covers the spoken text, the voice and the speed, and
+`playlist.json` lists them in order. A clip whose key is already there is kept, so after a resume
+only the new parts are recorded. Samples (`--sample`) stay single files:
+`discussion/audio/<stem>.<lang>[.summary].sample.<engine>.(mp3|m4a)`.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import re
 import shutil
 import subprocess
 import wave
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from wroom import session
@@ -209,10 +218,86 @@ def choose_engines(cfg: Config, engine: str) -> list[str]:
     return engines
 
 
+# --- clips: one per part of the session -------------------------------------------------------
+
+@dataclass(frozen=True)
+class Chapter:
+    title: str   # the part's heading, in the language it is read in
+    kind: str    # session.part_kind: opening, synthesis, continued or the speaker
+    text: str    # what is read aloud
+
+
+def chapters(md: str, lang: str) -> list[Chapter]:
+    """The parts of a session (or a translated copy) that have something to read."""
+    out = []
+    for part in session.split_parts(md):
+        text = to_speech(part, lang)
+        if text.strip():
+            out.append(Chapter(session.part_title(part) or "Opening", session.part_kind(part), text))
+    return out
+
+
+def last_synthesis(chs: list[Chapter]) -> int | None:
+    return next((i for i in range(len(chs) - 1, -1, -1) if chs[i].kind == "synthesis"), None)
+
+
+def clip_folder(cfg: Config, src: Path, lang: str, engine: str) -> Path:
+    return cfg.audio / src.name.removesuffix(".md") / f"{lang}.{engine}"
+
+
+def clip_key(cfg: Config, engine: str, lang: str, text: str) -> str:
+    """Changes with the spoken text, the voice and the speed: anything that changes the sound
+    (blank lines around the text don't: a part gains one when the next is appended)."""
+    sound = f"{engine}\n{voice_for(cfg, engine, lang)}\n{cfg.speed}\n{text.strip()}"
+    return hashlib.sha256(sound.encode("utf-8")).hexdigest()[:10]
+
+
+def clip_stem(n: int, ch: Chapter, key: str) -> str:
+    return f"{n:02d}-{session.slugify(ch.title, 40)}.{key}"
+
+
+_CLIP = re.compile(r"^\d+-[a-z0-9-]+\.(?P<key>[0-9a-f]{10})\.(?:mp3|m4a|wav)$")
+PLAYLIST = "playlist.json"
+
+
+def make_clips(cfg: Config, chs: list[Chapter], lang: str, engine: str, folder: Path,
+               only: int | None = None) -> tuple[list[Path], int]:
+    """Record the chapters' clips into `folder`, keeping the ones already there; the last synthesis
+    first, so the summary is ready soonest. With `only` (an index) just that clip. Returns the
+    clips in order and how many were new. Clips of parts that are gone are removed (not with `only`)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    keys = [clip_key(cfg, engine, lang, ch.text) for ch in chs]
+    stems = [clip_stem(n, ch, k) for n, (ch, k) in enumerate(zip(chs, keys), 1)]
+    have = {}
+    for f in folder.iterdir():
+        if m := _CLIP.match(f.name):
+            have.setdefault(m.group("key"), []).append(f)
+    playlist = [{"title": ch.title, "kind": ch.kind, "stem": s} for ch, s in zip(chs, stems)]
+    (folder / PLAYLIST).write_text(json.dumps({"clips": playlist}, ensure_ascii=False, indent=1) + "\n",
+                                   encoding="utf-8")
+    first = last_synthesis(chs)
+    order = [only] if only is not None else \
+        ([first] if first is not None else []) + [i for i in range(len(chs)) if i != first]
+    clips: dict[int, Path] = {}
+    new = 0
+    for i in order:
+        if have.get(keys[i]):
+            old = have[keys[i]].pop()
+            clips[i] = old if old.name.startswith(stems[i] + ".") else old.rename(folder / (stems[i] + old.suffix))
+            continue
+        info(f"  {lang} · {engine} · {i + 1}/{len(chs)} {chs[i].title}")
+        clips[i] = SYNTH[engine](cfg, chs[i].text, lang, folder / stems[i])
+        new += 1
+    if only is None:
+        for leftover in (f for fs in have.values() for f in fs):
+            leftover.unlink()
+    return [clips[i] for i in sorted(clips)], new
+
+
 # --- the command -------------------------------------------------------------------------------
 
-def audio_base(cfg: Config, src: Path, lang: str, engine: str, summary: bool, sample: bool) -> Path:
-    """discussion/audio/<stem>.<lang>[.summary][.sample].<engine> — the extension comes later."""
+def audio_base(cfg: Config, src: Path, lang: str, engine: str, summary: bool, sample: bool = True) -> Path:
+    """A sample's file: discussion/audio/<stem>.<lang>[.summary].sample.<engine> (extension later)."""
     name = f"{src.name.removesuffix('.md')}.{lang}"
     if summary:
         name += ".summary"
@@ -238,8 +323,9 @@ def audio_languages(cfg: Config, wanted: str = "all") -> tuple[str, ...]:
 
 def listen(cfg: Config, src: Path, langs: tuple[str, ...], engine: str = "auto",
            summary: bool = False, sample: bool = False) -> list[Path]:
-    """Make audio for an English session and/or its translated copies. Returns the files made.
-    A copy is (re)translated first when it is missing or older than the English file."""
+    """Make audio for an English session and/or its translated copies: a clip per part (only the
+    ones missing), just the last synthesis's clip with `summary`, one short file with `sample`.
+    A copy's new parts are translated first. Returns the files, in reading order."""
     from wroom import translate
 
     src = session.english_source(src)
@@ -253,29 +339,64 @@ def listen(cfg: Config, src: Path, langs: tuple[str, ...], engine: str = "auto",
             md_path = session.translation_path(src, lang)
         else:
             md_path = src
-        text = speech_text(md_path.read_text(encoding="utf-8"), lang, summary, sample)
-        if not text.strip():
-            raise SpeechError(f"Nothing to read in {md_path.name}"
-                              + (" (is there a summary section?)" if summary else ""))
-        made += _synthesize(cfg, text, lang, src, engines, summary, sample, fallback=engine == "auto")
+        md = md_path.read_text(encoding="utf-8")
+        if sample:
+            text = speech_text(md, lang, summary, sample)
+            if not text.strip():
+                raise SpeechError(f"Nothing to read in {md_path.name}" + (" (is there a summary section?)" if summary else ""))
+            made += _sample(cfg, text, lang, src, engines, summary, fallback=engine == "auto")
+            continue
+        chs = chapters(md, lang)
+        only = last_synthesis(chs) if summary else None
+        if not chs or (summary and only is None):
+            raise SpeechError(f"Nothing to read in {md_path.name}" + (" (is there a summary section?)" if summary else ""))
+        made += _record(cfg, chs, lang, src, engines, only, fallback=engine == "auto")
     if not made:
         raise SpeechError("no audio was made (see the messages above)")
     return made
 
 
-def _synthesize(cfg, text, lang, src, engines, summary, sample, fallback) -> list[Path]:
+def _record(cfg, chs, lang, src, engines, only, fallback) -> list[Path]:
+    made = []
+    for eng in engines:
+        folder = clip_folder(cfg, src, lang, eng)
+        try:
+            clips, new = make_clips(cfg, chs, lang, eng, folder, only)
+        except SpeechError as e:
+            info(f"  ({e})")
+            continue
+        rel = folder.relative_to(cfg.discussion).as_posix()
+        if only is None:
+            print(f"Saved: discussion/{rel}/ ({len(clips)} parts, {new} new)", flush=True)
+        else:
+            print(f"Saved: discussion/{rel}/{clips[0].name}", flush=True)
+        made += clips
+        if fallback:  # auto: one engine is enough; the next one is only a fallback
+            break
+    return made
+
+
+def _sample(cfg, text, lang, src, engines, summary, fallback) -> list[Path]:
     made = []
     for eng in engines:
         try:
-            out = SYNTH[eng](cfg, text, lang, audio_base(cfg, src, lang, eng, summary, sample))
+            out = SYNTH[eng](cfg, text, lang, audio_base(cfg, src, lang, eng, summary))
         except SpeechError as e:
             info(f"  ({e})")
             continue
         print(f"Saved: discussion/audio/{out.name}", flush=True)
         made.append(out)
-        if fallback:  # auto: one engine is enough; the next one is only a fallback
+        if fallback:
             break
     return made
+
+
+def starting_at(files: list[Path], n: int) -> list[Path]:
+    """The files from part n on (clips are numbered NN-…; other files always play)."""
+    def number(f: Path) -> int | None:
+        m = re.match(r"^(\d+)-", f.name)
+        return int(m.group(1)) if m else None
+    return [f for f in files if (number(f) or n) >= n]
 
 
 def play(files: list[Path]) -> None:

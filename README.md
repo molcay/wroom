@@ -108,8 +108,14 @@ Session files can be named as `name.md`, `discussion/name.md` or `latest`.
 After every session (and every bible review), `wr` also, automatically:
 - translates it into the project's languages → `discussion/<session>.<lang>.md`, e.g. `.tr.md`
   (following `glossary-<lang>.md`)
-- records audio in English and each of those languages → `discussion/audio/`, full and
-  **summary-only** versions
+- records audio in English and each of those languages, one clip per part (the opening, each turn,
+  each synthesis, each continuation) → `discussion/audio/<session>/<lang>.<engine>/`, the last
+  synthesis first
+
+Both work part by part, and a session only grows at its end: after `wr resume`, only the new parts
+are translated and recorded. The parts already translated stay word for word the same (each part's
+translation is kept in `discussion/.translated/`; edits you make to a `.tr.md` are kept too), and so
+do their clips. `wr translate --fresh` translates everything again, e.g. after changing the glossary.
 
 A failure in these extra steps never fails the session; rerun them with `wr translate` / `wr listen`.
 
@@ -128,8 +134,13 @@ wr compare-voices                  # same ~150 words with every engine, in every
 wr compare-voices --lang tr        # one language only
 wr listen --summary --play         # summaries with the best available engine (edge > piper)
 wr listen --engine piper           # full discussion with one specific engine
+wr listen --lang en --play --from 9  # play from part 9 on (the clips are numbered)
 SPEED=1.3 wr listen --summary      # faster (default 1.15; 1.0 = normal)
 ```
+
+Each clip's name carries a key of its text, voice and speed: a clip is only recorded again when one
+of those changes, and clips of parts that are gone are removed. `playlist.json` in each folder lists
+the parts in order; the web UI plays them one after another.
 
 Once you've picked a favourite, make it the default with `engine = "edge"` (or `"piper"`) under
 `[audio]` in `wroom.toml` (every project) or a project's `project.toml`. Voices are set
@@ -145,8 +156,8 @@ Other commands (`wr --help` lists them all; `wr <command> --help` for details):
 | `wr bible --no-review` | Update without the critic's review |
 | `wr review` | The critic reviews the bible on its own |
 | `wr listen --summary --lang tr --play` | Listen to the Turkish summary of the latest session right now |
-| `wr listen <file>.md` | (Re)make the audio for any session (every language) |
-| `wr translate <file>.md [--lang tr]` | (Re)make the translations (or one of them) |
+| `wr listen <file>.md` | Make the missing audio for any session (every language) |
+| `wr translate <file>.md [--lang tr] [--fresh]` | Translate the new parts (or, with `--fresh`, everything again) |
 | `wr setup-tts` | Download the Piper voices the project's languages need, and check both engines |
 | `wr projects` | List the projects, with their sessions and decisions |
 | `wr export` | The project as one document in `exports/<project>/`: Markdown, print-ready HTML (print it → Save as PDF) and EPUB. `--format epub`, `--parts brief,bible,story,decisions`, `-o folder`; `--format pdf` needs pandoc |
@@ -193,7 +204,9 @@ its live output, and the sessions.
   answer, dismiss a question, or **Answer & continue** to give the answers to the room in that session.
   Answers sent from a session's summary are recorded in OPEN_QUESTIONS.md too.
 - **Full discussion** in English or any of the project's languages, with the audio player above it
-  (speed 1×–1.5×).
+  (speed 1×–1.5×): the session's parts are listed under it; click one to jump there, and the next
+  starts when one ends. The browser remembers where you stopped in each session and language, and
+  marks the parts you haven't heard yet as **new** (after a resume, the new turns).
 - **Make audio / Translate / Update bible / Stop** buttons run the same `wr` commands as the terminal.
   Stop ends the running job; the next waiting one then starts.
 - **Export:** tick the parts (brief, bible, story, decisions), then **Print / PDF** (opens a
@@ -306,10 +319,11 @@ picks the project, as described above; `wr --version` prints the version.
 
 - `question`: the question (default: read from stdin)
 
-**`wr translate [-p NAME] [--lang LANG] [file]`**: translate a session into the project's languages (<name>.<lang>.md)
+**`wr translate [-p NAME] [--lang LANG] [--fresh] [file]`**: translate a session into the project's languages (<name>.<lang>.md)
 
 - `file`: default: newest session
 - `--lang`: only this language (default: every language in project.toml)
+- `--fresh`: translate every part again (default: only the parts not translated yet)
 
 **`wr export [-p NAME] [--format FMT] [--parts PARTS] [-o FOLDER] [--include-empty]`**: the project as one document: Markdown, print-ready HTML, EPUB (PDF with pandoc)
 
@@ -318,7 +332,7 @@ picks the project, as described above; `wr --version` prints the version.
 - `-o`, `--output` `FOLDER`: where to write (default: exports/<project>/ in the room)
 - `--include-empty`: keep bible chapters that are still entirely TBD
 
-**`wr listen [-p NAME] [--lang LANG] [--engine {auto,edge,piper,all}] [--summary] [--sample] [--play] [file]`**: turn a session into audio
+**`wr listen [-p NAME] [--lang LANG] [--engine {auto,edge,piper,all}] [--summary] [--sample] [--play] [--from N] [file]`**: turn a session into audio, a clip per turn (only the new ones)
 
 - `file`: default: newest session
 - `--lang`: en, one of the project's languages, or all (default)
@@ -326,6 +340,7 @@ picks the project, as described above; `wr --version` prints the version.
 - `--summary`: only the final synthesis
 - `--sample`: only the first ~150 words
 - `--play`: play what was made
+- `--from` `N`: with --play: start at part N (the clips' numbers)
 
 **`wr compare-voices [-p NAME] [--lang LANG] [file]`**: same short passage with every engine, then play
 

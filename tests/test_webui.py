@@ -366,6 +366,32 @@ def test_audio_is_listed_and_served_with_ranges(ui, project_dir):
     assert c.get("/audio/..%2FDECISIONS.md")[0] == 404
 
 
+def test_clips_are_listed_in_playlist_order_and_served(ui, project_dir):
+    _, c = ui
+    stem = SESSION.removesuffix(".md")
+    folder = project_dir / "discussion" / "audio" / stem / "tr.edge"
+    folder.mkdir(parents=True)
+    listed = [{"title": "Oturum", "kind": "opening", "stem": "01-oturum.aaaaaaaaaa"},
+              {"title": "Claude — 1. tur", "kind": "Claude", "stem": "02-claude-1-tur.bbbbbbbbbb"},
+              {"title": "Özet", "kind": "synthesis", "stem": "03-ozet.cccccccccc"}]
+    (folder / "playlist.json").write_text(json.dumps({"clips": listed}))
+    (folder / "03-ozet.cccccccccc.mp3").write_bytes(b"summary")
+    (folder / "01-oturum.aaaaaaaaaa.mp3").write_bytes(b"opening")  # part 2 is not recorded yet
+    _, d = c.get_json(f"{P}/session?file={SESSION}")
+    [pl] = d["playlists"]
+    assert (pl["lang"], pl["engine"], pl["total"]) == ("tr", "edge", 3)
+    assert [(x["n"], x["title"], x["kind"], x["key"]) for x in pl["clips"]] == [
+        (1, "Oturum", "opening", "aaaaaaaaaa"), (3, "Özet", "synthesis", "cccccccccc")]
+    assert d["audio"] == []  # the clip folder is not a single file
+    code, headers, body = c.get(pl["clips"][1]["url"])
+    assert code == 200 and body == b"summary" and headers["content-type"] == "audio/mpeg"
+    assert pl["clips"][1]["url"] == f"{P}/audio/{stem}/tr.edge/03-ozet.cccccccccc.mp3"
+    assert c.get(f"{P}/audio/{stem}/tr.edge/playlist.json")[0] == 404           # not audio
+    assert c.get(f"{P}/audio/{stem}/../../{SESSION}")[0] == 404
+    assert c.get(f"{P}/audio/{stem}/tr.edge/..%2F..%2F..%2FDECISIONS.md")[0] == 404
+    assert c.get(f"{P}/audio/x/y/z/03-ozet.cccccccccc.mp3")[0] == 404
+
+
 # --- jobs --------------------------------------------------------------------------------------
 
 def test_run_starts_a_room_and_reports_the_session(ui, project_dir, fake_agents):

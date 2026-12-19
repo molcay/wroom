@@ -98,8 +98,12 @@ def _reply(name, argv, prompt):
         with open(m.group(1), encoding="utf-8") as f:
             text = f.read()
         # Turkish: the structural parts change, as the Turkish rules ask; other languages keep
-        # '## Synthesis' (their rules say so) and get a first line naming the language
-        out = _translate(text) if into.group(1) == "Turkish" else f"<!-- {into.group(1)} -->\n{text}"
+        # '## Synthesis' (their rules say so) and get the language in the session's title.
+        # The '<!-- part N -->' lines stay, as the prompt asks.
+        if into.group(1) == "Turkish":
+            out = _translate(text)
+        else:
+            out = re.sub(r"^# Session: ", "# Session (%s): " % into.group(1), text, flags=re.M)
         if os.environ.get("FAKE_AGENT_FENCE") == "1":
             out = "```markdown\n" + out.rstrip("\n") + "\n```\n"
         return out

@@ -244,8 +244,8 @@ class Job:
     def _files_signature(discussion: Path) -> tuple:
         sig = tuple(sorted((p.name, p.stat().st_mtime) for p in discussion.glob("*.md")))
         audio = discussion / "audio"
-        if audio.exists():
-            sig += tuple(sorted((p.name, p.stat().st_mtime) for p in audio.iterdir()))
+        if audio.exists():  # single files, and the clips in audio/<stem>/<lang>.<engine>/
+            sig += tuple(sorted((p.relative_to(audio).as_posix(), p.stat().st_mtime) for p in audio.rglob("*")))
         return sig
 
     async def _watch_files(self, proc: asyncio.subprocess.Process, started: float, discussion: Path,
@@ -394,11 +394,36 @@ class ProjectView:
         tmp.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
         tmp.replace(p)  # agents reading it mid-session see the old or the new brief, never half
 
+    def audio_url(self, a: Path) -> str:
+        return f"/api/projects/{quote(self.slug)}/audio/" + quote(a.relative_to(self.cfg.audio).as_posix())
+
+    def playlists(self, p: Path) -> list[dict]:
+        """A session's clips: audio/<stem>/<lang>.<engine>/, in the order of its playlist.json,
+        only the clips recorded so far."""
+        from wroom.speech import PLAYLIST
+        out = []
+        root = self.cfg.audio / p.stem
+        for folder in sorted(root.iterdir()) if root.is_dir() else []:
+            lang, _, engine = folder.name.rpartition(".")
+            if not folder.is_dir() or not lang:
+                continue
+            try:
+                listed = json.loads((folder / PLAYLIST).read_text(encoding="utf-8"))["clips"]
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            files = {f.name.rsplit(".", 1)[0]: f for f in folder.iterdir() if f.suffix in AUDIO_TYPES}
+            clips = [{"n": n, "title": c.get("title", ""), "kind": c.get("kind", ""),
+                      "key": c["stem"].rpartition(".")[2], "url": self.audio_url(files[c["stem"]])}
+                     for n, c in enumerate(listed, 1) if isinstance(c, dict) and c.get("stem") in files]
+            out.append({"lang": lang, "engine": engine, "total": len(listed), "clips": clips})
+        return out
+
     def audio_files(self, p: Path) -> list[dict]:
-        """Audio made from a session: <stem>.<lang>[.summary][.sample].<engine>.<ext>."""
+        """Single audio files made from a session: <stem>.<lang>[.summary][.sample].<engine>.<ext>
+        (samples, and the whole-session files of wroom 0.1)."""
         audio = []
         if self.cfg.audio.exists():
-            for a in sorted(self.cfg.audio.glob(p.stem + ".*")):
+            for a in sorted(f for f in self.cfg.audio.glob(p.stem + ".*") if f.is_file()):
                 parts = a.name[len(p.stem) + 1:].split(".")  # e.g. tr.summary.edge.mp3
                 audio.append({
                     "url": f"/api/projects/{quote(self.slug)}/audio/{quote(a.name)}",
@@ -418,7 +443,7 @@ class ProjectView:
             dec = self.decisions_text()
             synthesis["en"]["locked"] = [is_locked(dec, pr) for pr in synthesis["en"]["proposals"]]
         return {"file": p.name, "en": en, "translations": copies, "synthesis": synthesis,
-                "audio": self.audio_files(p)}
+                "audio": self.audio_files(p), "playlists": self.playlists(p)}
 
 
 class WebUI:
@@ -637,10 +662,12 @@ def build_app(ui: WebUI) -> Starlette:
         view = project_or_error(req)
         if isinstance(view, Response):
             return PlainTextResponse("not found", status_code=404)
-        name = req.path_params["name"]
-        p = view.cfg.audio / name
-        if NAME_OK.match(name) and p.is_file():
-            return FileResponse(p, media_type=AUDIO_TYPES.get(p.suffix, "application/octet-stream"))
+        parts = req.path_params["name"].split("/")
+        root = view.cfg.audio.resolve()
+        p = view.cfg.audio.joinpath(*parts)
+        if (len(parts) in (1, 3) and all(NAME_OK.match(x) and x.strip(".") for x in parts)
+                and p.suffix in AUDIO_TYPES and p.is_file() and p.resolve().is_relative_to(root)):
+            return FileResponse(p, media_type=AUDIO_TYPES[p.suffix])
         return PlainTextResponse("not found", status_code=404)
 
     async def events(req: Request) -> Response:
@@ -808,7 +835,7 @@ def build_app(ui: WebUI) -> Starlette:
         Route(project + "/dashboard", project_dashboard),
         Route(project + "/brief", brief, methods=["GET", "POST"]),
         Route(project + "/export", export),
-        Route(project + "/audio/{name}", audio),
+        Route(project + "/audio/{name:path}", audio),
         Route(project + "/{action}", action, methods=["POST"]),
     ]
     app = Starlette(routes=routes, lifespan=lifespan)

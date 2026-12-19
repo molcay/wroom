@@ -3,7 +3,10 @@ The engines themselves are replaced by the autouse `fake_speech` fixture."""
 
 from __future__ import annotations
 
+import json
 import os
+import re
+from dataclasses import replace
 
 import pytest
 
@@ -92,30 +95,101 @@ def test_voices(config):
 
 # --- file names, engine choice, the command ----------------------------------------------------
 
-def test_audio_names(config):
+def test_sample_names(config):
     src = config.discussion / "2026-12-17-0905-x.md"
     base = lambda *a: speech.audio_base(config, src, *a).name  # noqa: E731
-    assert base("en", "edge", False, False) == "2026-12-17-0905-x.en.edge"
-    assert base("tr", "piper", True, False) == "2026-12-17-0905-x.tr.summary.piper"
-    assert base("tr", "edge", True, True) == "2026-12-17-0905-x.tr.summary.sample.edge"
+    assert base("en", "edge", False) == "2026-12-17-0905-x.en.sample.edge"
+    assert base("tr", "piper", True) == "2026-12-17-0905-x.tr.summary.sample.piper"
+
+
+def clips(folder):
+    return sorted(f.name for f in folder.glob("*.*") if f.name != speech.PLAYLIST)
+
+
+def test_a_clip_per_part_with_a_playlist(config, project_dir, fake_speech, capsys):
+    src = project_dir / "discussion" / SESSION
+    made = speech.listen(config, src, ("en",))
+    folder = speech.clip_folder(config, src, "en", "edge")
+    assert folder == config.audio / SESSION.removesuffix(".md") / "en.edge"
+    assert [p.name for p in made] == clips(folder) and len(made) == 13
+    assert [p.name.split(".")[0] for p in made][:3] == ["01-session-core-premise-and-central-conflic",
+                                                        "02-claude-round-1", "03-gemini-round-1"]
+    assert re.fullmatch(r"13-synthesis\.[0-9a-f]{10}\.mp3", made[-1].name)
+    listed = json.loads((folder / speech.PLAYLIST).read_text())["clips"]
+    assert [c["stem"] for c in listed] == [p.name.removesuffix(".mp3") for p in made]
+    assert (listed[0]["title"], listed[0]["kind"]) == ("Session: Core premise and central conflict", "opening")
+    assert (listed[1]["title"], listed[1]["kind"]) == ("Claude — round 1", "Claude")
+    assert fake_speech.calls[0]["text"].startswith("\nSynthesis.")  # the summary is recorded first
+    assert "Settle the tide pacing" in fake_speech.calls[0]["text"]  # the last synthesis, not the first
+    assert "(13 parts, 13 new)" in capsys.readouterr().out
+
+
+def test_after_a_resume_only_the_new_parts_are_recorded(config, project_dir, fake_speech, capsys):
+    src = project_dir / "discussion" / SESSION
+    first = speech.listen(config, src, ("en",))
+    session.append_continuation(src, "Shorter nights.")
+    session.append_turn(src, "Claude", 6, "Six minutes.")
+    session.append_synthesis(src, "**Summary:** nights are six minutes.")
+    capsys.readouterr()
+    fake_speech.calls.clear()
+    second = speech.listen(config, src, ("en",))
+    assert second[:13] == first and len(second) == 16
+    synthesis, continued, turn = (c["text"] for c in fake_speech.calls)
+    assert synthesis.startswith("\nSynthesis.") and "six minutes" in synthesis
+    assert continued.lstrip().startswith("Continued ") and "Shorter nights." in continued
+    assert turn.startswith("\nClaude, round 6.")
+    assert "(16 parts, 3 new)" in capsys.readouterr().out
+    fake_speech.calls.clear()
+    speech.listen(config, src, ("en",))
+    assert fake_speech.calls == []
+
+
+def test_a_new_voice_or_speed_records_again_and_old_clips_go(config, project_dir, fake_speech):
+    src = project_dir / "discussion" / SESSION
+    first = speech.listen(config, src, ("en",))
+    fake_speech.calls.clear()
+    second = speech.listen(replace(config, speed=1.3), src, ("en",))
+    assert len(fake_speech.calls) == 13 and not set(first) & set(second)
+    assert clips(speech.clip_folder(config, src, "en", "edge")) == [p.name for p in second]
+
+
+def test_summary_is_the_last_synthesis_clip_and_is_kept_for_later(config, project_dir, fake_speech):
+    src = project_dir / "discussion" / SESSION
+    [summary] = speech.listen(config, src, ("en",), summary=True)
+    assert summary.name.startswith("13-synthesis.")
+    fake_speech.calls.clear()
+    full = speech.listen(config, src, ("en",))
+    assert full[-1] == summary and len(fake_speech.calls) == 12
+
+
+def test_a_renumbered_part_keeps_its_clip(config, project_dir, fake_speech):
+    src = project_dir / "discussion" / SESSION
+    old = speech.listen(config, src, ("en",))
+    text = src.read_text()
+    src.write_text(text.replace("### Claude — round 1", "### Claude — round 0\n\nA new first turn.\n\n### Claude — round 1", 1))
+    fake_speech.calls.clear()
+    new = speech.listen(config, src, ("en",))
+    assert len(fake_speech.calls) == 1 and new[2].name.startswith("03-claude-round-1.")
+    assert new[2].name.split(".")[1] == old[1].name.split(".")[1]  # renamed, not recorded again
 
 
 def test_listen_both_languages(config, project_dir, fake_speech):
     src = project_dir / "discussion" / SESSION
-    os.utime(src, (1000, 1000))  # the Turkish copy is newer: no re-translation
     made = speech.listen(config, src, ("en", "tr"), "auto", summary=True)
-    stem = SESSION.removesuffix(".md")
-    assert [p.name for p in made] == [f"{stem}.en.summary.edge.mp3", f"{stem}.tr.summary.edge.mp3"]
+    assert [(p.parent.name, p.name.split(".")[0]) for p in made] == [("en.edge", "13-synthesis"), ("tr.edge", "13-ozet")]
     en, tr = fake_speech.calls
     assert en["text"].startswith("\nSynthesis.") and "Proposal:" in en["text"]
     assert tr["text"].startswith("\nÖzet.") and "Öneri:" in tr["text"]
 
 
-def test_listen_retranslates_a_stale_copy(config, project_dir, fake_agents, fake_speech):
+def test_listen_translates_the_new_parts_first(config, project_dir, fake_agents, fake_speech):
     src = project_dir / "discussion" / SESSION
-    os.utime(session.translation_path(src, "tr"), (1000, 1000))  # older than the English file
     speech.listen(config, src, ("tr",), "auto", summary=True)
+    assert fake_agents.calls() == []  # the copy is up to date
+    session.append_turn(src, "Claude", 6, "Six minutes.")
+    speech.listen(config, src, ("tr",), "auto")
     assert [c["bin"] for c in fake_agents.calls()] == ["claude"]
+    assert "Claude, 6. tur" in fake_speech.calls[-1]["text"]
 
 
 def test_auto_falls_back_to_piper_when_edge_fails(config, project_dir, fake_speech, monkeypatch):
@@ -123,12 +197,20 @@ def test_auto_falls_back_to_piper_when_edge_fails(config, project_dir, fake_spee
         raise speech.SpeechError("edge-tts failed (offline)")
     monkeypatch.setitem(speech.SYNTH, "edge", offline)
     made = speech.listen(config, project_dir / "discussion" / SESSION, ("en",), "auto", summary=True)
-    assert [p.suffixes[-2:] for p in made] == [[".piper", ".m4a"]]
+    assert [(p.parent.name, p.suffix) for p in made] == [("en.piper", ".m4a")]
 
 
 def test_all_engines(config, project_dir, fake_speech):
     made = speech.listen(config, project_dir / "discussion" / SESSION, ("en",), "all", summary=True, sample=True)
     assert [p.name.split(".", 1)[1] for p in made] == ["en.summary.sample.edge.mp3", "en.summary.sample.piper.m4a"]
+    made = speech.listen(config, project_dir / "discussion" / SESSION, ("en",), "all", summary=True)
+    assert [p.parent.name for p in made] == ["en.edge", "en.piper"]
+
+
+def test_starting_at(tmp_path):
+    files = [tmp_path / n for n in ("01-a.x.mp3", "02-b.x.mp3", "03-c.x.mp3", "s.en.sample.edge.mp3")]
+    assert [f.name for f in speech.starting_at(files, 2)] == ["02-b.x.mp3", "03-c.x.mp3", "s.en.sample.edge.mp3"]
+    assert speech.starting_at(files, 1) == files
 
 
 def test_engine_not_installed(config, monkeypatch):
@@ -159,10 +241,13 @@ def test_nothing_to_read(config, project_dir):
 def test_wr_listen_and_compare_voices(run_wr, project_dir, fake_speech, monkeypatch):
     played = []
     monkeypatch.setattr(speech, "play", lambda files: played.extend(files))
-    os.utime(project_dir / "discussion" / SESSION, (1000, 1000))
     r = run_wr("listen", "--lang", "en", "--summary")
     assert r.code == 0, r.err
     assert "Saved: discussion/audio/" in r.out and played == []
+    r = run_wr("listen", "--lang", "en", "--play", "--from", "12")
+    assert r.code == 0, r.err
+    assert [p.name[:3] for p in played] == ["12-", "13-"]
+    played.clear()
     r = run_wr("compare-voices", "--lang", "tr")
     assert r.code == 0, r.err
     assert [p.name.split(".", 1)[1] for p in played] == ["tr.summary.sample.edge.mp3", "tr.summary.sample.piper.m4a"]

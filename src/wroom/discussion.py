@@ -137,9 +137,10 @@ def print_next_steps(cfg: Config, path: Path) -> None:
         copy = session.translation_path(path, lang.code)
         if copy.exists():
             print(f"{lang.name}: {rel_path(cfg, copy)}")
-    if cfg.audio.is_dir():
-        for a in sorted(cfg.audio.glob(path.stem + ".*")):
-            print(f"Audio: {rel_path(cfg, a)}")
+    clips = cfg.audio / path.stem
+    if clips.is_dir():
+        for folder in sorted(f for f in clips.iterdir() if f.is_dir()):
+            print(f"Audio: {rel_path(cfg, folder)}/ (play in order, or in the web UI)")
     print(f"Next:  wr approve {path.name}      (lock proposed decisions into DECISIONS.md)")
     print(f'  or:  wr resume {path.name} 2 "your answer or direction"')
 
@@ -147,7 +148,8 @@ def print_next_steps(cfg: Config, path: Path) -> None:
 # --- after a session ---------------------------------------------------------------------------
 
 def post_session(cfg: Config, path: Path) -> None:
-    """Translate, then record summary and full audio. Failures here never fail the session."""
+    """Translate the new parts, then record their audio (the summary first). Failures here never
+    fail the session."""
     from wroom import speech, translate
     from wroom.languages import SOURCE
 
@@ -161,8 +163,7 @@ def post_session(cfg: Config, path: Path) -> None:
                 info(f"  ({lang.name} translation failed: {e} — run later: wr translate {path.name} --lang {lang.code})")
     if not cfg.auto_audio:
         return
-    for name, summary in (("summary audio", True), ("audio", False)):
-        try:
-            speech.listen(cfg, path, langs, cfg.tts_engine, summary=summary)
-        except Exception as e:  # noqa: BLE001
-            info(f"  ({name} failed: {e} — run later: wr listen {path.name})")
+    try:
+        speech.listen(cfg, path, langs, cfg.tts_engine)
+    except Exception as e:  # noqa: BLE001
+        info(f"  (audio failed: {e} — run later: wr listen {path.name})")

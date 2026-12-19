@@ -71,6 +71,13 @@
   .chip { font-size: 13px; padding: 3px 10px; border-radius: 99px; background: var(--chip); border: 1px solid var(--line); cursor: pointer; }
   .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   audio { width: 100%; margin-top: 6px; }
+  .chapters { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow: auto; font-size: 13.5px; }
+  .chapters li { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+  .chapters li:hover { background: var(--chip); }
+  .chapters li.on { background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
+  .chapters li.heard:not(.on) { color: var(--muted); }
+  .chapters .n { color: var(--muted); min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
+  .badge.new { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
   .toast.show { opacity: .95; }
   details summary { cursor: pointer; color: var(--muted); }
@@ -461,38 +468,79 @@ function renderSession(keepScroll) {
   if (keepScroll) window.scrollTo(0, y);
 }
 
+// Audio: a clip per part of the session (audio/<stem>/<lang>.<engine>/). Where you are and which
+// parts you have heard are kept in localStorage, per session, language and engine.
 function renderAudio(lang) {
   const d = S.detail, box = $("#audioBox");
   const old = $("#player"), keep = old && old.getAttribute("src") ? { src: old.getAttribute("src"), t: old.currentTime, paused: old.paused } : null;
-  const files = d.audio.filter((a) => a.lang === lang && !a.sample);
-  const label = (a) => (a.summary ? "Summary" : "Full") + " · " + a.engine;
-  if (!files.some((a) => a.url === S.playing)) S.playing = (files.find((a) => a.summary && a.engine === "edge") || files.find((a) => a.summary) || files[0] || {}).url || null;
+  const lists = d.playlists.filter((p) => p.lang === lang && p.clips.length);
+  if (!lists.some((p) => p.engine === S.engine))
+    S.engine = (lists.slice().sort((a, b) => b.clips.length - a.clips.length || (a.engine === "edge" ? -1 : 1))[0] || {}).engine;
+  const pl = lists.find((p) => p.engine === S.engine), clips = pl ? pl.clips : [];
+  const older = d.audio.filter((a) => a.lang === lang && !a.sample);
+  const store = `${S.slug}:${d.file}:${lang}:${S.engine}`;
+  const heard = new Set(JSON.parse(localStorage.getItem("wr_heard:" + store) || "[]"));
+  const pos = JSON.parse(localStorage.getItem("wr_pos:" + store) || "null");
+  const saveHeard = () => localStorage.setItem("wr_heard:" + store, JSON.stringify([...heard]));
+  const summary = clips.filter((c) => c.kind === "synthesis").pop();
+  let seek = 0;
+  if (!clips.some((c) => c.url === S.playing) && !older.some((a) => a.url === S.playing)) {
+    const at = pos && clips.find((c) => c.key === pos.key);
+    S.playing = (at || clips.find((c) => !heard.has(c.key)) || clips[0] || older[0] || {}).url || null;
+    if (at) seek = pos.t;
+  }
+  const cur = clips.find((c) => c.url === S.playing);
+  const missing = pl ? pl.total - clips.length : 0;
+  const fmt = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
   box.innerHTML = `<div class="card" style="margin:12px 0;padding:10px 12px">
-    <div class="row"><b style="font-size:14px">Listen</b><span class="muted" style="font-size:13px">${lang.toUpperCase()}</span><span class="spacer"></span>
+    <div class="row"><b style="font-size:14px">Listen</b><span class="muted" style="font-size:13px">${lang.toUpperCase()}</span>
+      ${lists.length > 1 ? `<div class="seg" id="engines">${lists.map((p) => `<button data-eng="${esc(p.engine)}" class="${p.engine === S.engine ? "on" : ""}">${esc(p.engine)}</button>`).join("")}</div>` : ""}
+      <span class="spacer"></span>
       <div class="seg" id="speed">${[1, 1.15, 1.3, 1.5].map((r) => `<button data-r="${r}">${r}×</button>`).join("")}</div></div>
-    ${files.length ? `<div class="audio-list">${files.map((a) => `<span class="chip ${a.url === S.playing ? "on" : ""}" data-url="${esc(a.url)}">${esc(label(a))}</span>`).join("")}</div>
-      <audio id="player" controls preload="none" src="${esc(S.playing)}"></audio>`
-      : `<p class="muted" style="margin:6px 0">No audio for this language yet.</p>`}
+    ${S.playing ? `<audio id="player" controls preload="none" src="${esc(S.playing)}"></audio>` : `<p class="muted" style="margin:6px 0">No audio for this language yet.</p>`}
+    ${seek && cur ? `<p class="muted" style="margin:4px 0;font-size:13px">Press play to continue: ${esc(cur.title)} at ${fmt(seek)}</p>` : ""}
+    ${clips.length ? `<ol class="chapters">${clips.map((c) => `<li data-url="${esc(c.url)}" class="${c.url === S.playing ? "on" : ""} ${heard.has(c.key) ? "heard" : ""}">
+        <span class="n">${c.n}</span><span>${esc(c.title)}</span>
+        ${c === summary ? `<span class="badge">summary</span>` : ""}
+        ${heard.size && !heard.has(c.key) ? `<span class="badge new">new</span>` : ""}</li>`).join("")}</ol>` : ""}
+    ${missing > 0 ? `<p class="muted" style="margin:4px 0;font-size:13px">${missing} part(s) not recorded yet.</p>` : ""}
+    ${older.length ? `<details style="margin:6px 0"><summary style="font-size:13px">Older single-file recordings</summary><div class="audio-list">${older.map((a) => `<span class="chip ${a.url === S.playing ? "on" : ""}" data-url="${esc(a.url)}">${esc((a.summary ? "Summary" : "Full") + " · " + a.engine)}</span>`).join("")}</div></details>` : ""}
     <div class="row" style="margin-top:8px">
-      <button class="small" data-mk="summary">Make summary audio</button>
-      <button class="small" data-mk="full">Make full audio</button>
+      <button class="small" data-mk>${clips.length ? "Update audio" : "Make audio"}</button>
       ${S.project.languages.filter((l) => !d.translations[l.code]).map((l) => `<button class="small" data-tr="${esc(l.code)}">Translate to ${esc(l.name)}</button>`).join("")}
     </div></div>`;
   const player = $("#player");
   const rate = parseFloat(localStorage.getItem("wr_rate") || "1");
   if (player && keep && keep.src === player.getAttribute("src") && keep.t > 0) {   // a refresh doesn't interrupt listening
-    player.preload = "auto"; player.currentTime = keep.t; if (!keep.paused) player.play().catch(() => {});
+    seek = keep.t; player.preload = "auto"; if (!keep.paused) player.play().catch(() => {});
   }
   if (player) {
     player.playbackRate = rate;
     player.onratechange = () => localStorage.setItem("wr_rate", player.playbackRate);
+    if (seek) { player.preload = "metadata"; player.onloadedmetadata = () => { player.currentTime = seek; player.onloadedmetadata = null; }; }
+    let saved = 0;
+    player.ontimeupdate = () => {
+      const c = clips.find((x) => x.url === player.getAttribute("src"));
+      if (!c || Date.now() - saved < 2000) return;
+      saved = Date.now();
+      localStorage.setItem("wr_pos:" + store, JSON.stringify({ key: c.key, t: player.currentTime }));
+    };
+    player.onended = () => {   // on to the next part
+      const i = clips.findIndex((x) => x.url === player.getAttribute("src"));
+      if (i < 0) return;
+      heard.add(clips[i].key); saveHeard();
+      const next = clips[i + 1];
+      localStorage.setItem("wr_pos:" + store, JSON.stringify(next ? { key: next.key, t: 0 } : null));
+      if (next) { S.playing = next.url; renderAudio(lang); $("#player").play(); } else renderAudio(lang);
+    };
   }
   box.querySelectorAll("#speed button").forEach((b) => {
     b.classList.toggle("on", parseFloat(b.dataset.r) === rate);
     b.onclick = () => { localStorage.setItem("wr_rate", b.dataset.r); if (player) player.playbackRate = parseFloat(b.dataset.r); renderAudioSpeed(); };
   });
-  box.querySelectorAll(".chip").forEach((c) => c.onclick = () => { S.playing = c.dataset.url; renderAudio(lang); $("#player").play(); });
-  box.querySelectorAll("[data-mk]").forEach((b) => b.onclick = () => run(P("/listen"), { file: d.file, lang: "all", summary: b.dataset.mk === "summary" }));
+  box.querySelectorAll("[data-eng]").forEach((b) => b.onclick = () => { S.engine = b.dataset.eng; S.playing = null; renderAudio(lang); });
+  box.querySelectorAll("[data-url]").forEach((c) => c.onclick = () => { S.playing = c.dataset.url; renderAudio(lang); $("#player").play(); });
+  box.querySelectorAll("[data-mk]").forEach((b) => b.onclick = () => run(P("/listen"), { file: d.file, lang: "all" }));
   box.querySelectorAll("[data-tr]").forEach((b) => b.onclick = () => run(P("/translate"), { file: d.file, lang: b.dataset.tr }));
 }
 function renderAudioSpeed() { const r = parseFloat(localStorage.getItem("wr_rate") || "1"); document.querySelectorAll("#speed button").forEach((b) => b.classList.toggle("on", parseFloat(b.dataset.r) === r)); }

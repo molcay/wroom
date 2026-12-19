@@ -147,11 +147,13 @@ def test_wr_translate_every_language_or_one(run_wr, german, project_dir, fake_ag
     r = run_wr("translate", SESSION)
     assert r.code == 0, r.err
     de = project_dir / "discussion" / SESSION.replace(".md", ".de.md")
-    assert "Saved: discussion/" + de.name in r.out and de.read_text().startswith("<!-- German -->\n# Session:")
+    assert "Saved: discussion/" + de.name in r.out and de.read_text().startswith("# Session (German):")
     assert "## Synthesis" in de.read_text()
-    assert len(fake_agents.calls()) == 2
+    assert len(fake_agents.calls()) == 1  # the sample's Turkish copy is up to date
     r = run_wr("translate", "--lang", "de", SESSION)
-    assert r.code == 0 and len(fake_agents.calls()) == 3
+    assert r.code == 0 and len(fake_agents.calls()) == 1  # so is the German one now
+    r = run_wr("translate", "--lang", "de", "--fresh", SESSION)
+    assert r.code == 0 and len(fake_agents.calls()) == 2
     r = run_wr("translate", "--lang", "fr", SESSION)
     assert r.code == 1 and "doesn't translate into 'fr'" in r.err
 
@@ -170,8 +172,8 @@ def test_post_session_and_audio_cover_every_language(german, fake_agents, fake_s
     discussion.post_session(replace(german, auto_translate=True, auto_audio=True), path)
     assert session.translation_path(path, "de").exists() and session.translation_path(path, "tr").exists()
     langs = [c["lang"] for c in fake_speech.calls]
-    assert langs == ["en", "tr", "de", "en", "tr", "de"]  # summaries, then the full sessions
-    de_summary = fake_speech.calls[2]["text"]
+    assert langs == ["en"] * 3 + ["tr"] * 3 + ["de"] * 3  # opening, turn, synthesis in each
+    de_summary = fake_speech.calls[6]["text"]  # each language's synthesis is recorded first
     assert "Synthesis." in de_summary and "Proposal:" in de_summary  # German has no spoken words of its own
 
 
