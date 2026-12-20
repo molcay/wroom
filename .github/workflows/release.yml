@@ -1,4 +1,5 @@
-# Release: push a tag vX.Y.Z (matching the version in pyproject.toml, with a CHANGELOG.md section).
+# Release: push a tag vX.Y.Z (matching the version in pyproject.toml, with a CHANGELOG.md section that
+# has the entries; [Unreleased] must be empty by then).
 # Builds the package, publishes it to PyPI (trusted publishing: no token stored here) and makes a
 # GitHub release with that version's CHANGELOG section as its notes.
 #
@@ -27,7 +28,7 @@ jobs:
         run: |
           version="$(uv version --short)"
           test "${GITHUB_REF_NAME}" = "v${version}" || { echo "tag ${GITHUB_REF_NAME} != v${version} (pyproject.toml)"; exit 1; }
-          grep -q "^## \[${version}\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for ${version}"; exit 1; }
+          python3 .github/scripts/changelog.py release "${version}"   # its section has entries, [Unreleased] is empty
       - run: uv sync --locked
       - run: uv run pytest
       - run: uv build

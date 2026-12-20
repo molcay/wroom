@@ -36,8 +36,13 @@ agents' command lines, the web UI's API): change behaviour on purpose, with its 
 - After the first release, changing the layout of a home or project (files, project.toml keys) means
   bumping `FORMAT` in `home.py` with a step in `upgrade.py` and its test: existing rooms must keep
   working. Until then, layout changes stay in format 1.
-- A release changes the version in `pyproject.toml` and `__init__.py` and adds a CHANGELOG section
-  (`tests/test_release.py`); the user tags and pushes it.
+- A change users can notice (behaviour, commands, options, the web UI, files in a home or project)
+  adds a line under `## [Unreleased]` in `CHANGELOG.md`, in the same change. Tests, CI, docs and
+  refactors don't. CI fails a change to `src/` or `pyproject.toml` without one, unless a commit
+  message says `[no changelog]` (`.github/scripts/changelog.py`).
+- A release changes the version in `pyproject.toml` and `__init__.py` and moves the `[Unreleased]`
+  entries into a new `## [X.Y.Z] - <date>` section, leaving `[Unreleased]` empty
+  (`tests/test_release.py`; the release workflow checks both); the user tags and pushes it.
 - The README's command reference is generated from the CLI: after changing a command or option,
   run `WR_UPDATE_README=1 uv run pytest tests/test_readme.py` (the test fails until you do).
 - The session-file markers (`### Claude — round N`, `## Synthesis`, `PROPOSED:`, `QUESTION:`,

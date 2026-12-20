@@ -455,16 +455,19 @@ New projects are made from
 `templates/glossaries/` (`<code>.md`, else `generic.md`).
 
 CI (`.github/workflows/ci.yml`) runs the tests on macOS and Linux with Python 3.12 and 3.13, and
-installs the built wheel once. To release:
+installs the built wheel once. It also checks that every change to `src/` or `pyproject.toml` comes
+with a line under `## [Unreleased]` in `CHANGELOG.md`; for a change users can't notice (a refactor,
+a typo), put `[no changelog]` in the commit message instead. To release:
 
-1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `## [X.Y.Z] - <date>` section, and
-   set the same version in `pyproject.toml` and `src/wroom/__init__.py` (`tests/test_release.py`
-   checks they agree).
+1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `## [X.Y.Z] - <date>` section
+   (leave `## [Unreleased]` there, empty), and set the same version in `pyproject.toml` and
+   `src/wroom/__init__.py` (`tests/test_release.py` checks they agree).
 2. If the home or project layout changed since the last release: bump `FORMAT` in `home.py` and
    add the step to `upgrade.py`.
-3. Commit, push, then `git tag vX.Y.Z && git push --tags`. `.github/workflows/release.yml` tests,
-   builds, publishes to PyPI (trusted publishing) and makes the GitHub release with the changelog
-   section.
+3. Commit, push, then `git tag vX.Y.Z && git push --tags`. `.github/workflows/release.yml` checks
+   that the version's section has entries and `[Unreleased]` is empty (`.github/scripts/changelog.py`),
+   then tests, builds, publishes to PyPI (trusted publishing) and makes the GitHub release with the
+   changelog section.
 
 Once, before the first release: on pypi.org, add a pending publisher for `wroom` (repository
 `molcay/wroom`, workflow `release.yml`, environment `pypi`); in the repository's settings, create
